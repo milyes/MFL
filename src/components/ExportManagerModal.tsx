@@ -149,8 +149,8 @@ export function ExportManagerModal({
   };
 
   const handleDownloadExecHtml = () => {
-    downloadText(execHtml, 'ai23n-exec-build.html', 'text/html;charset=utf-8');
-    setLastActionMsg('Fichier autonome ai23n-exec-build.html téléchargé.');
+    downloadText(execHtml, 'index.html', 'text/html;charset=utf-8');
+    setLastActionMsg('Fichier autonome index.html (AI23N Exec) téléchargé.');
   };
 
   const handleInspectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -234,7 +234,7 @@ export function ExportManagerModal({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Télécharger HTML Exec</span>
+              <span>Télécharger index.html</span>
             </button>
           </div>
 
