@@ -1,0 +1,651 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
+import { createServer as createViteServer } from 'vite';
+import { runBatchDeploy } from './src/mcldz/batchDeploy.ts';
+import { CATEGORY_PROFILES, MCLDZ_CONFIG, type BusinessCategory } from './src/mcldz/config.ts';
+import { buildBinArchive, generateTemplateHtml } from './src/mcldz/generator.ts';
+import { BUSINESS_IDEAS } from './src/mcldz/ideas.ts';
+import { createLead, createLogEntry, type LeadRecord, type LogEntry } from './src/mcldz/logger.ts';
+import type { LogoShape } from './src/mcldz/logo.ts';
+import { stripTagsAndScripts } from './src/mcldz/security.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || MCLDZ_CONFIG.defaultPort;
+
+const DATA_DIR = path.resolve(__dirname, 'data');
+const BUILDS_DIR = path.resolve(DATA_DIR, 'builds');
+const BATCHES_DIR = path.resolve(DATA_DIR, 'batches');
+const LEADS_FILE = path.resolve(DATA_DIR, 'leads.json');
+const LOGS_FILE = path.resolve(DATA_DIR, 'logs.json');
+
+function ensureDataDirs() {
+  fs.mkdirSync(BUILDS_DIR, { recursive: true });
+  fs.mkdirSync(BATCHES_DIR, { recursive: true });
+}
+
+function readJsonFile<T>(filePath: string, fallback: T): T {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonFile(filePath: string, data: unknown) {
+  ensureDataDirs();
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+function safeSlug(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return cleaned || `site-${Date.now()}`;
+}
+
+function resolveInside(baseDir: string, filename: string): string | null {
+  const cleanName = path.basename(filename);
+  const resolved = path.resolve(baseDir, cleanName);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+ensureDataDirs();
+
+const daysAgoIso = (days: number, hourOffset = 10) => {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - days);
+  d.setUTCHours(hourOffset, 15, 0, 0);
+  return d.toISOString();
+};
+
+const DEFAULT_LEADS: LeadRecord[] = [
+  createLead({
+    fullName: 'Yacine Benali',
+    phone: '0554 12 88 90',
+    wilaya: 'Alger',
+    category: 'Tech & SaaS',
+    projectTitle: 'Fatora Cloud',
+    amountDzd: 7900,
+    paymentMethod: 'CIB',
+    status: 'Validé',
+    createdAt: daysAgoIso(0, 14),
+  }),
+  createLead({
+    fullName: 'Meriem Kaci',
+    phone: '0661 45 77 12',
+    wilaya: 'Tizi Ouzou',
+    category: 'E-Commerce',
+    projectTitle: 'Atlas Craft DZ',
+    amountDzd: 5400,
+    paymentMethod: 'Edahabia',
+    status: 'Validé',
+    createdAt: daysAgoIso(0, 11),
+  }),
+  createLead({
+    fullName: 'Sofiane Rahmani',
+    phone: '0770 91 34 05',
+    wilaya: 'Oran',
+    category: 'Éducation',
+    projectTitle: 'SpeakDZ',
+    amountDzd: 7200,
+    paymentMethod: 'Lead Web',
+    status: 'En attente',
+    createdAt: daysAgoIso(1, 16),
+  }),
+  createLead({
+    fullName: 'Nadia Belkacem',
+    phone: '0551 82 19 40',
+    wilaya: 'Constantine',
+    category: 'Éducation',
+    projectTitle: 'Najah Academy',
+    amountDzd: 4500,
+    paymentMethod: 'CIB',
+    status: 'Validé',
+    createdAt: daysAgoIso(1, 10),
+  }),
+  createLead({
+    fullName: 'Walid Toumi',
+    phone: '0662 33 44 55',
+    wilaya: 'Sétif',
+    category: 'E-Commerce',
+    projectTitle: 'MecaDirect DZ',
+    amountDzd: 12500,
+    paymentMethod: 'CIB',
+    status: 'Validé',
+    createdAt: daysAgoIso(2, 15),
+  }),
+  createLead({
+    fullName: 'Lina Haddad',
+    phone: '0771 60 72 81',
+    wilaya: 'Béjaïa',
+    category: 'Restauration',
+    projectTitle: 'Qahwa Studio',
+    amountDzd: 2900,
+    paymentMethod: 'Edahabia',
+    status: 'Validé',
+    createdAt: daysAgoIso(3, 12),
+  }),
+  createLead({
+    fullName: 'Mehdi Bouzid',
+    phone: '0558 40 21 09',
+    wilaya: 'Blida',
+    category: 'Services',
+    projectTitle: 'Clinique Mobile DZ',
+    amountDzd: 4900,
+    paymentMethod: 'Lead Web',
+    status: 'Validé',
+    createdAt: daysAgoIso(4, 17),
+  }),
+  createLead({
+    fullName: 'Amel Ferhat',
+    phone: '0665 18 92 30',
+    wilaya: 'Alger',
+    category: 'Restauration',
+    projectTitle: 'Mida Fit',
+    amountDzd: 4800,
+    paymentMethod: 'Edahabia',
+    status: 'Validé',
+    createdAt: daysAgoIso(5, 13),
+  }),
+  createLead({
+    fullName: 'Riad Cherif',
+    phone: '0774 29 50 11',
+    wilaya: 'Annaba',
+    category: 'Tech & SaaS',
+    projectTitle: 'Shifa Desk',
+    amountDzd: 8500,
+    paymentMethod: 'CIB',
+    status: 'Validé',
+    createdAt: daysAgoIso(8, 11),
+  }),
+  createLead({
+    fullName: 'Samira Djebar',
+    phone: '0553 77 14 62',
+    wilaya: 'Tlemcen',
+    category: 'Restauration',
+    projectTitle: 'Maison El Bahdja',
+    amountDzd: 5500,
+    paymentMethod: 'Edahabia',
+    status: 'Validé',
+    createdAt: daysAgoIso(11, 15),
+  }),
+];
+
+const DEFAULT_LOGS: LogEntry[] = [
+  createLogEntry('forge', 'OK', 'Noyau MCL_MILYES initialisé (Mode Réel persistant)'),
+  createLogEntry('cib', 'OK', 'Passerelle CIB / Edahabia prête (contrôle Luhn actif)'),
+  createLogEntry('security', 'INFO', 'Filtres XSS et validation téléphonique +213 chargés'),
+];
+
+const leadsStore: LeadRecord[] = readJsonFile<LeadRecord[]>(LEADS_FILE, DEFAULT_LEADS);
+if (!fs.existsSync(LEADS_FILE)) {
+  writeJsonFile(LEADS_FILE, leadsStore);
+}
+
+const logsStore: LogEntry[] = readJsonFile<LogEntry[]>(LOGS_FILE, DEFAULT_LOGS);
+if (!fs.existsSync(LOGS_FILE)) {
+  writeJsonFile(LOGS_FILE, logsStore);
+}
+
+function persistLeads() {
+  writeJsonFile(LEADS_FILE, leadsStore);
+}
+
+function appendLog(entry: LogEntry) {
+  logsStore.unshift(entry);
+  if (logsStore.length > 200) {
+    logsStore.length = 200;
+  }
+  writeJsonFile(LOGS_FILE, logsStore);
+}
+
+interface BuildArtifactMeta {
+  slug: string;
+  brandName: string;
+  category: BusinessCategory;
+  wilaya: string;
+  priceDzd: number;
+  htmlBytes: number;
+  binBytes: number;
+  updatedAt: string;
+  url: string;
+  binUrl: string;
+}
+
+function listPersistedBuilds(): BuildArtifactMeta[] {
+  ensureDataDirs();
+  const files = fs.readdirSync(BUILDS_DIR);
+  const metas: BuildArtifactMeta[] = [];
+  for (const file of files) {
+    if (!file.endsWith('.meta.json')) continue;
+    const resolved = resolveInside(BUILDS_DIR, file);
+    if (!resolved) continue;
+    const parsed = readJsonFile<BuildArtifactMeta | null>(resolved, null);
+    if (parsed) metas.push(parsed);
+  }
+  return metas.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function saveBuildArtifact(params: {
+  brandName: string;
+  category: BusinessCategory;
+  wilaya: string;
+  priceDzd: number;
+  html: string;
+}): BuildArtifactMeta {
+  ensureDataDirs();
+  const slug = safeSlug(params.brandName);
+  const htmlPath = resolveInside(BUILDS_DIR, `${slug}.html`);
+  const binPath = resolveInside(BUILDS_DIR, `${slug}.bin`);
+  const metaPath = resolveInside(BUILDS_DIR, `${slug}.meta.json`);
+  if (!htmlPath || !binPath || !metaPath) {
+    throw new Error('Chemin de build non autorisé.');
+  }
+
+  const binBytes = buildBinArchive(params.html);
+  fs.writeFileSync(htmlPath, params.html, 'utf-8');
+  fs.writeFileSync(binPath, binBytes);
+
+  const meta: BuildArtifactMeta = {
+    slug,
+    brandName: stripTagsAndScripts(params.brandName, 64) || slug,
+    category: params.category,
+    wilaya: stripTagsAndScripts(params.wilaya, 48) || 'Alger',
+    priceDzd: Math.max(100, Math.round(params.priceDzd || 4500)),
+    htmlBytes: Buffer.byteLength(params.html, 'utf-8'),
+    binBytes: binBytes.length,
+    updatedAt: new Date().toISOString(),
+    url: `/builds/${slug}.html`,
+    binUrl: `/builds/${slug}.bin`,
+  };
+  writeJsonFile(metaPath, meta);
+  return meta;
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      mode: 'real',
+      product: MCLDZ_CONFIG.product,
+      version: MCLDZ_CONFIG.version,
+      geminiConfigured: Boolean(getGeminiClient()),
+      persistence: {
+        leadsCount: leadsStore.length,
+        logsCount: logsStore.length,
+        buildsCount: listPersistedBuilds().length,
+      },
+    });
+  });
+
+  app.get('/api/leads', (_req, res) => {
+    res.json({ leads: leadsStore });
+  });
+
+  app.post('/api/leads', (req, res) => {
+    const body = req.body ?? {};
+    const category: BusinessCategory = MCLDZ_CONFIG.categories.includes(body.category)
+      ? body.category
+      : 'Services';
+    const paymentMethod =
+      body.paymentMethod === 'CIB' ||
+      body.paymentMethod === 'Edahabia' ||
+      body.paymentMethod === 'Lead Web'
+        ? body.paymentMethod
+        : 'Lead Web';
+
+    const fullName = stripTagsAndScripts(body.fullName, 80);
+    const phone = stripTagsAndScripts(body.phone, 24);
+    if (!fullName || !phone) {
+      res.status(400).json({ error: 'Le nom complet et le numéro de téléphone sont requis.' });
+      return;
+    }
+
+    const record = createLead({
+      fullName,
+      phone,
+      wilaya: stripTagsAndScripts(body.wilaya, 48) || 'Alger',
+      category,
+      projectTitle: stripTagsAndScripts(body.projectTitle, 100) || 'Projet MCLDZ',
+      amountDzd: Number(body.amountDzd) || CATEGORY_PROFILES[category].defaultPriceDzd,
+      paymentMethod,
+      status: body.status === 'En attente' ? 'En attente' : 'Validé',
+    });
+
+    leadsStore.unshift(record);
+    persistLeads();
+    appendLog(
+      createLogEntry(
+        paymentMethod === 'Lead Web' ? 'logger' : 'cib',
+        'OK',
+        `${paymentMethod} persisté : ${record.projectTitle} (${record.amountDzd} DZD)`,
+      ),
+    );
+    res.status(201).json({ lead: record });
+  });
+
+  app.delete('/api/leads/:id', (req, res) => {
+    const targetId = String(req.params.id || '');
+    const index = leadsStore.findIndex((item) => item.id === targetId);
+    if (index === -1) {
+      res.status(404).json({ error: 'Lead introuvable.' });
+      return;
+    }
+    leadsStore.splice(index, 1);
+    persistLeads();
+    res.json({ deleted: targetId });
+  });
+
+  app.get('/api/logs', (_req, res) => {
+    res.json({ logs: logsStore.slice(0, 100) });
+  });
+
+  app.post('/api/logs', (req, res) => {
+    const body = req.body ?? {};
+    const allowedModules = ['forge', 'analyzer', 'security', 'generator', 'cib', 'logo', 'logger'] as const;
+    const allowedLevels = ['INFO', 'OK', 'WARN', 'ERROR'] as const;
+    const mod = allowedModules.includes(body.module) ? body.module : 'forge';
+    const lvl = allowedLevels.includes(body.level) ? body.level : 'INFO';
+    const msg = stripTagsAndScripts(body.message, 400);
+    if (!msg) {
+      res.status(400).json({ error: 'Message de journal requis.' });
+      return;
+    }
+    const entry = createLogEntry(mod, lvl, msg);
+    appendLog(entry);
+    res.status(201).json({ log: entry });
+  });
+
+  app.get('/api/builds', (_req, res) => {
+    res.json({ builds: listPersistedBuilds() });
+  });
+
+  app.post('/api/builds', (req, res) => {
+    const body = req.body ?? {};
+    const brandName = stripTagsAndScripts(body.brandName, 64);
+    const html = typeof body.html === 'string' ? body.html : '';
+    if (!brandName || !html || !html.includes('<html')) {
+      res.status(400).json({ error: 'Nom de marque et document HTML5 valides requis.' });
+      return;
+    }
+    if (Buffer.byteLength(html, 'utf-8') > 1_500_000) {
+      res.status(413).json({ error: 'Artefact HTML trop volumineux (max 1.5 Mo).' });
+      return;
+    }
+    const category: BusinessCategory = MCLDZ_CONFIG.categories.includes(body.category)
+      ? body.category
+      : 'Services';
+
+    const meta = saveBuildArtifact({
+      brandName,
+      category,
+      wilaya: stripTagsAndScripts(body.wilaya, 48) || 'Alger',
+      priceDzd: Number(body.priceDzd) || 4500,
+      html,
+    });
+    appendLog(
+      createLogEntry('forge', 'OK', `Build déployé sur disque : ${meta.url} (${meta.htmlBytes} o)`),
+    );
+    res.status(201).json({ build: meta });
+  });
+
+  app.delete('/api/builds/:slug', (req, res) => {
+    const slug = safeSlug(String(req.params.slug || ''));
+    const htmlPath = resolveInside(BUILDS_DIR, `${slug}.html`);
+    const binPath = resolveInside(BUILDS_DIR, `${slug}.bin`);
+    const metaPath = resolveInside(BUILDS_DIR, `${slug}.meta.json`);
+    if (htmlPath && fs.existsSync(htmlPath)) fs.unlinkSync(htmlPath);
+    if (binPath && fs.existsSync(binPath)) fs.unlinkSync(binPath);
+    if (metaPath && fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
+    res.json({ deleted: slug });
+  });
+
+  app.post('/api/batch-deploy', (req, res) => {
+    const body = req.body ?? {};
+    const categoryFilter = body.category as BusinessCategory | 'Toutes' | undefined;
+    const includeCib = body.includeCib !== false;
+    const logoShape: LogoShape =
+      body.logoShape === 'crescent-spark' ||
+      body.logoShape === 'orbit-grid' ||
+      body.logoShape === 'monogram-shield'
+        ? body.logoShape
+        : 'hex-forge';
+
+    const ideas =
+      categoryFilter && categoryFilter !== 'Toutes'
+        ? BUSINESS_IDEAS.filter((i) => i.category === categoryFilter)
+        : BUSINESS_IDEAS;
+
+    const report = runBatchDeploy({
+      ideas,
+      includeCib,
+      logoShape,
+    });
+
+    const deployedMeta: BuildArtifactMeta[] = [];
+    for (const item of report.items) {
+      if (item.status === 'Déployé' && item.html) {
+        deployedMeta.push(
+          saveBuildArtifact({
+            brandName: item.brandName,
+            category: item.category,
+            wilaya: item.wilaya,
+            priceDzd: item.priceDzd,
+            html: item.html,
+          }),
+        );
+      }
+    }
+
+    const batchFile = resolveInside(BATCHES_DIR, `${report.batchId}.json`);
+    if (batchFile) {
+      writeJsonFile(batchFile, {
+        batchId: report.batchId,
+        completedAt: report.completedAt,
+        succeeded: report.succeeded,
+        failed: report.failed,
+        builds: deployedMeta,
+      });
+    }
+
+    appendLog(
+      createLogEntry(
+        'forge',
+        'OK',
+        `Déploiement batch réel : ${deployedMeta.length} site(s) écrits dans data/builds/`,
+      ),
+    );
+    res.status(201).json({ report, builds: deployedMeta });
+  });
+
+  // Serve persisted builds safely with CSP sandbox
+  app.get('/builds/:filename', (req, res) => {
+    const filename = String(req.params.filename || '');
+    if (!/^[a-z0-9-]+\.(html|bin)$/.test(filename)) {
+      res.status(400).send('Nom de fichier invalide.');
+      return;
+    }
+    const resolved = resolveInside(BUILDS_DIR, filename);
+    if (!resolved || !fs.existsSync(resolved)) {
+      res.status(404).send('Artefact introuvable.');
+      return;
+    }
+    if (filename.endsWith('.html')) {
+      res.setHeader('Content-Security-Policy', "sandbox allow-scripts allow-forms");
+      res.type('text/html; charset=utf-8').sendFile(resolved);
+    } else {
+      res.type('application/octet-stream').download(resolved, filename);
+    }
+  });
+
+  app.post('/api/forge/ai-html', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Clé GEMINI_API_KEY absente ou non configurée dans Settings > Secrets. Utilisez le mode Modèle Local ou configurez la clé.',
+      });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const brandName = stripTagsAndScripts(body.brandName, 64) || 'Projet DZ';
+    const prompt = stripTagsAndScripts(body.prompt, 1200);
+    const category: BusinessCategory = MCLDZ_CONFIG.categories.includes(body.category)
+      ? body.category
+      : 'Services';
+    const priceDzd = Math.max(100, Math.round(Number(body.priceDzd) || 4500));
+    const wilaya = stripTagsAndScripts(body.wilaya, 60) || 'Alger · 58 Wilayas';
+    const includeCib = body.includeCib !== false;
+    const logoShape: LogoShape =
+      body.logoShape === 'crescent-spark' ||
+      body.logoShape === 'orbit-grid' ||
+      body.logoShape === 'monogram-shield'
+        ? body.logoShape
+        : 'hex-forge';
+
+    if (!prompt) {
+      res.status(400).json({ error: 'Veuillez saisir une description du projet.' });
+      return;
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Génère le contenu commercial structuré en français pour une entreprise algérienne.
+Marque : ${brandName}
+Secteur : ${category}
+Wilaya / Couverture : ${wilaya}
+Tarif de référence : ${priceDzd} DZD
+Description fournie : ${prompt}`,
+        config: {
+          systemInstruction:
+            'Tu es un expert en positionnement commercial pour le marché algérien. Produis des textes courts, concrets, professionnels, sans superlatifs vides ni balises HTML.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: {
+                type: Type.STRING,
+                description: 'Titre principal percutant de 6 à 12 mots.',
+              },
+              pitch: {
+                type: Type.STRING,
+                description: 'Paragraphe de présentation clair en 2 phrases.',
+              },
+              features: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Exactement 3 avantages concrets et chiffrés ou locaux.',
+              },
+            },
+            required: ['headline', 'pitch', 'features'],
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawJson) as {
+        headline?: string;
+        pitch?: string;
+        features?: string[];
+      };
+
+      const html = generateTemplateHtml({
+        brandName,
+        headline: parsed.headline || brandName,
+        description: parsed.pitch || prompt,
+        category,
+        priceDzd,
+        wilaya,
+        includeCib,
+        logoShape,
+        features: Array.isArray(parsed.features) ? parsed.features.slice(0, 3) : undefined,
+      });
+
+      let savedBuild: BuildArtifactMeta | undefined;
+      if (body.persistToServer === true) {
+        savedBuild = saveBuildArtifact({
+          brandName,
+          category,
+          wilaya,
+          priceDzd,
+          html,
+        });
+      }
+
+      appendLog(
+        createLogEntry(
+          'generator',
+          'OK',
+          `Page générée via Gemini (gemini-4-hydrogen) pour ${brandName}`,
+        ),
+      );
+
+      res.json({
+        html,
+        headline: parsed.headline || brandName,
+        pitch: parsed.pitch || prompt,
+        features: parsed.features || [],
+        build: savedBuild,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erreur serveur Gemini.';
+      appendLog(createLogEntry('generator', 'ERROR', `Échec Gemini : ${message}`));
+      res.status(502).json({ error: `Erreur API Gemini : ${message}` });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`MCL_MILYES server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

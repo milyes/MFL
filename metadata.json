@@ -1,0 +1,6 @@
+{
+  "name": "MCL_MILYES — Forge Studio DZ",
+  "description": "Plateforme modulaire de génération business DZ : analyseur sectoriel, générateur HTML & logos SVG, simulateur de paiement CIB/Edahabia, journalisation JSON et suite de 48 tests.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
