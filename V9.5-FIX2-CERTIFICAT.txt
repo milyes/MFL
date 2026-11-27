@@ -1,0 +1,17 @@
+NETSECUREPRO IA — AI23N-EXEC.pkg V9.5-FIX2
+Z-CORE G7 — CERTIFICAT DE VALIDATION REELLE
+
+Build: 2026-11-27T09:48:55
+SHA payload: a753b481d4823b3e
+Taille: 9.8M
+Fichiers extraits: 140 — EXTRACT OK: 140
+Entree: LANCER-BIN-UNIFIED-V9.html
+Modules: 9/9 LOADED — MILYES-IA V9 NANS CORE
+Launch: navigateur local via termux-open — OUVERT EN REEL
+Bug corrige: double decodage base64 (UnicodeDecodeError 0xd3) -> FIX2
+Bug corrige: BIN.html inexistant -> entree LANCER-BIN-UNIFIED-V9.html
+
+REGLE D'OR: NOUS NE STOCKONS RIEN. VOUS STOCKEZ VOTRE COPIE.
+[0039] intacte: prompt/AI23N-EXEC.pkg 4285 octets SHA 4b41b7cc
+[0040] intact: AI23N-EXEC-CLIENT-PACK.zip 7951 octets
+V9.5-FIX2: ~/AI23N-EXEC.pkg local / USB — non pousse (9.8M)
