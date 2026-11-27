@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd ~/MFL
+rm -f prompt/AI23N-EXEC-CLIENT-PACK.zip
+cd prompt
+zip -r AI23N-EXEC-CLIENT-PACK.zip AI23N-EXEC.pkg CERTIFICAT.txt README_CLIENT.txt BIN.html __BINMON6.HTML
+cd ..
+sha256sum prompt/AI23N-EXEC-CLIENT-PACK.zip
+ls -l prompt/AI23N-EXEC-CLIENT-PACK.zip
+echo "PACK PRET — CLIENT GARDE SA COPIE — NOUS NE STOCKONS RIEN"
