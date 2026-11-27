@@ -1,0 +1,16 @@
+
+NETSECUREPRO IA — CERTIFICAT AI23N
+SERVICE CLIENTS — 100% LOCAL
+
+Client : CLIENT — AI23N-EXEC
+Fichier : prompt/AI23N-EXEC.pkg
+Taille : 4285 octets
+SHA256 : [MOCK-SHA]
+Date (UTC) : 2026-11-27T13:35:52Z
+MAGIC : AI23N 00 02 03
+Garantie : 0 API / 0 Cloud / 0 dépendance
+Copie : LE CLIENT GARDE SA COPIE
+Vérification : sha256sum prompt/AI23N-EXEC.pkg
+  -> doit afficher exactement le SHA ci-dessus
+  -> si différent, copie modifiée / non certifiée
+
