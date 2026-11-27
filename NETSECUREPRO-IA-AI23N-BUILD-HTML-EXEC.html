@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI23N BUILD HTML EXEC — NETSECUREPRO IA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070b12;color:#e8eef7;font-family:system-ui,Arial,sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:18px}
+.card{background:#0d1524;border:1px solid #1e2d4a;border-radius:14px;padding:16px;margin:12px 0}
+h1{font-size:22px;margin:6px 0}h2{font-size:16px;margin:0 0 10px}
+label{display:block;font-size:13px;margin:10px 0 4px}input,select{width:100%;padding:11px;border-radius:10px;border:1px solid #2a3d63;background:#070b12;color:#fff;font-size:15px}
+button{width:100%;padding:12px;border:0;border-radius:10px;background:#00e676;color:#04120a;font-weight:800;font-size:15px;margin-top:14px}
+.badge{display:inline-block;background:#00e67622;border:1px solid #00e676;color:#00e676;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700}
+.mono{font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;background:#05080f;padding:10px;border-radius:10px;border:1px solid #1e2d4a}
+small{color:#8fa3c0}
+</style></head>
+<body><div class="wrap">
+<div class="card"><span class="badge">AI23N • 100% LOCAL • 0 API • 0 CLOUD</span>
+<h1>NETSECUREPRO IA — AI23N BUILD HTML EXEC</h1>
+<small>Zero-trust native. Aucune dépendance externe. Aucun CDN. Aucun appel réseau sauf /api/lead local si présent.</small></div>
+<div class="card"><h2>1 — Générateur local</h2>
+<label>Nom du projet</label><input id="title" value="Fatora Cloud">
+<label>Montant DZD</label><input id="amount" type="number" value="7900">
+<label>Catégorie</label><select id="cat"><option>Tech & SaaS</option><option>E-Commerce</option><option>Services</option><option>Restauration</option><option>Éducation</option></select>
+<button onclick="build()">GENERER HTML EXEC</button>
+<div id="out" class="mono" style="margin-top:12px">En attente…</div>
+<button onclick="download()">TELECHARGER LE HTML GENERE</button></div>
+<div class="card"><h2>2 — Lead réel (disque local)</h2>
+<label>Nom complet</label><input id="name" value="TEST REEL MFL">
+<label>Téléphone</label><input id="phone" value="0555000000">
+<button onclick="sendLead()">ENVOYER LEAD → /api/lead OU FICHIER LOCAL</button>
+<div id="leadOut" class="mono" style="margin-top:12px">En attente…</div></div>
+<div class="card"><small>Preuve locale : ce fichier ne charge rien depuis internet. Vérifie : ouvre-le en mode avion, il fonctionne.</small></div>
+</div>
+<script>
+var generated="";
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function build(){
+  var t=document.getElementById("title").value||"Projet";
+  var a=document.getElementById("amount").value||"0";
+  var c=document.getElementById("cat").value;
+  generated="<!DOCTYPE html><html><head><meta charset='utf-8'><title>"+esc(t)+"</title><style>body{font-family:system-ui;background:#070b12;color:#fff;padding:20px}button{padding:12px;border:0;border-radius:10px;background:#00e676;font-weight:800}</style></head><body><h1>"+esc(t)+"</h1><p>"+esc(c)+" — "+esc(a)+" DZD</p><p>AI23N BUILD HTML EXEC — 100% LOCAL</p><button onclick=\"alert('Commande locale')\">Commander</button></body></html>";
+  document.getElementById("out").textContent="OK — "+generated.length+" octets\nTitre: "+t+"\nMontant: "+a+" DZD\nCategorie: "+c;
+}
+function download(){
+  if(!generated){build()}
+  var b=new Blob([generated],{type:"text/html"});
+  var u=URL.createObjectURL(b);var a=document.createElement("a");a.href=u;a.download="AI23N-GENERATED.html";a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000);
+}
+async function sendLead(){
+  var lead={name:document.getElementById("name").value,phone:document.getElementById("phone").value,message:document.getElementById("title").value+" - "+(document.getElementById("amount").value||0)+" DZD",createdAt:new Date().toISOString(),source:"AI23N-HTML-EXEC-ZERO-DEP"};
+  try{
+    var r=await fetch("/api/lead",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(lead)});
+    var j=await r.text();
+    document.getElementById("leadOut").textContent="ENVOYE SERVEUR LOCAL /api/lead\n"+j;
+    return;
+  }catch(e){
+    var b=new Blob([JSON.stringify([lead],null,2)],{type:"application/json"});
+    var u=URL.createObjectURL(b);var a=document.createElement("a");a.href=u;a.download="leads.json";a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000);
+    document.getElementById("leadOut").textContent="PAS DE SERVEUR LOCAL — FICHIER leads.json TELECHARGE (PREUVE DISQUE)\n"+JSON.stringify(lead,null,2);
+  }
+}
+build();
+</script></body></html>
