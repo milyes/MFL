@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI23N EXEC - 20 IDEES</title>
+<style>
+body{background:#000;color:#0f0;font-family:Arial;padding:15px}
+h1{color:#0ff;text-align:center} 
+.card{background:#111;border:1px solid #0f0;border-radius:8px;padding:12px;margin:10px 0}
+.btn{width:100%;padding:14px;background:#0f0;color:#000;border:0;font-weight:bold;cursor:pointer;margin-top:10px}
+input{width:100%;padding:12px;background:#000;color:#0f0;border:1px solid #0f0;margin:8px 0}
+.cyan{color:#0ff} .yellow{color:#ff0} .magenta{color:#f0f}
+</style>
+</head>
+<body>
+<h1>AI23N BUILD HTML EXEC</h1>
+<p style="text-align:center" class="yellow">100% LOCAL • FICHIERS DANS /Download/AI23N/</p>
+
+<div class="card">
+<h2 class="magenta">20 idees de startups par categorie :</h2>
+<div id="liste"></div>
+</div>
+
+<div class="card">
+<h2 class="cyan">GENERATEUR</h2>
+<label>Choisis 1-20 ou ecris ton idee:</label>
+<input id="choix" type="text" placeholder="Ex: 1 ou Ma propre idee">
+<button class="btn" onclick="generer()">GENERER LE SITE HTML</button>
+<div id="result" style="margin-top:10px"></div>
+</div>
+
+<script>
+const IDEES = [
+["Livraison repas algeriens avec CIB","food"],["Epicerie locale livree en 30 min","food"],["Service de traiteur pour mariages","food"],["Commande de cafes/the sur demande","food"],
+["IA traducteur Darija/Francais/Anglais","tech"],["Chatbot juridique pour startups","tech"],["Gestion de stock pour petits commerces","tech"],["Apprentissage du code en Darija","tech"],
+["Covoiturage inter-wilayas","service"],["Menage et reparations a domicile","service"],["Comptabilite auto pour micro-entreprises","service"],["Agence de marketing digital 100% DZ","service"],
+["Vetements traditionnels algeriens","ecom"],["Marketplace d'artisanat local","ecom"],["Cosmetiques naturels ghassoul argile","ecom"],["Personnalisation de goodies et imprimes","ecom"],
+["Location de voitures entre particuliers","immobilier"],["Agence immobilere avec visites 3D","immobilier"],["Demenagement collaboratif","immobilier"],["Colocation etudiante securisee","immobilier"]
+];
+
+function afficher(){
+let html="";
+IDEES.forEach((i,idx)=>{html+=`<span class="cyan">${idx+1}.</span> ${i[0]} <span class="yellow">[${i[1]}]</span><br>`;});
+document.getElementById("liste").innerHTML=html;
+}
+function generer(){
+let c=document.getElementById("choix").value;
+let idee="Boutique en ligne";
+if(c>=1 && c<=20){idee=IDEES[c-1][0];}
+else if(c.length>3
