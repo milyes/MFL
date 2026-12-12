@@ -6,6 +6,8 @@ import { generatorSuite } from './suiteGenerator';
 import { loggerSuite } from './suiteLogger';
 import { logoSuite } from './suiteLogo';
 import { securitySuite } from './suiteSecurity';
+import { subscriptionSmsSuite } from './suiteSubscriptionSms';
+import { superPromptsSuite } from './suiteSuperPrompts';
 import type {
   TestCaseResult,
   TestSuiteDefinition,
@@ -17,9 +19,11 @@ export const ALL_TEST_SUITES: TestSuiteDefinition[] = [
   analyzerSuite,
   generatorSuite,
   aiInnovationSuite,
+  superPromptsSuite,
   loggerSuite,
   logoSuite,
   cibSuite,
+  subscriptionSmsSuite,
   errorHandlerSuite,
 ];
 

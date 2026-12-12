@@ -11,10 +11,13 @@ import {
   Layers,
   Lightbulb,
   Menu,
+  MessageSquare,
   Moon,
   PenTool,
   Sparkles,
   Sun,
+  Terminal,
+  Ticket,
   X,
 } from 'lucide-react';
 
@@ -22,6 +25,7 @@ export type NavSection =
   | 'forge'
   | 'studio'
   | 'innovation'
+  | 'super-prompts'
   | 'batch'
   | 'ideas'
   | 'cib'
@@ -37,6 +41,10 @@ interface LayoutShellProps {
   onToggleTheme: () => void;
   onExportBin: () => void;
   onOpenExportEditor: () => void;
+  onOpenSubscriptionRedeem: () => void;
+  onOpenSmsCredits: () => void;
+  subscriptionDays: number;
+  smsBalance: number;
   testSummaryLabel: string;
   children: React.ReactNode;
 }
@@ -49,6 +57,7 @@ const NAV_ITEMS: Array<{
   { id: 'forge', label: 'Forge Principale', icon: Hammer },
   { id: 'studio', label: 'Studio Éditor Webapp', icon: Laptop },
   { id: 'innovation', label: 'Modules IA Innovation', icon: Sparkles },
+  { id: 'super-prompts', label: 'Super Liste Prompts IA', icon: Terminal },
   { id: 'batch', label: 'Déploiement Batch', icon: Layers },
   { id: 'ideas', label: 'Idées & Analyseur', icon: Lightbulb },
   { id: 'cib', label: 'Paiements CIB · SMS · Recharge', icon: CreditCard },
@@ -62,6 +71,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   forge: 'Forge Principale',
   studio: 'Studio Éditor Webapp (HTML5 / CSS / JS)',
   innovation: 'Modules IA Innovation · AI23N BUILD HTML',
+  'super-prompts': 'Super Liste Commandes & Prompts Produits MCL_MILYES',
   batch: 'Déploiement Batch (mcl_batch_deploy)',
   ideas: 'Idées & Analyseur Sectoriel',
   cib: 'Passerelle CIB · SMS Crédit · Recharge Abonnement',
@@ -78,6 +88,10 @@ export function LayoutShell({
   onToggleTheme,
   onExportBin,
   onOpenExportEditor,
+  onOpenSubscriptionRedeem,
+  onOpenSmsCredits,
+  subscriptionDays,
+  smsBalance,
   testSummaryLabel,
   children,
 }: LayoutShellProps) {
@@ -135,11 +149,37 @@ export function LayoutShell({
         </nav>
       </div>
 
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+        <button
+          type="button"
+          onClick={onOpenSubscriptionRedeem}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <Ticket className="h-3.5 w-3.5 text-[#E95420] shrink-0" />
+            <span className="truncate">Abonnement Forge</span>
+          </span>
+          <span className="font-mono tabular-nums text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+            {subscriptionDays}j
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenSmsCredits}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <MessageSquare className="h-3.5 w-3.5 text-[#E95420] shrink-0" />
+            <span className="truncate">Crédits SMS Leads</span>
+          </span>
+          <span className="font-mono tabular-nums text-[11px] font-semibold text-[#E95420]">
+            {smsBalance} SMS
+          </span>
+        </button>
         <button
           type="button"
           onClick={onToggleTheme}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2">
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}

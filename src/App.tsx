@@ -9,7 +9,10 @@ import { IdeasAnalyzerView } from './components/IdeasAnalyzerView';
 import { LayoutShell, type NavSection } from './components/LayoutShell';
 import { LeadsLoggerView } from './components/LeadsLoggerView';
 import { LogoStudioView } from './components/LogoStudioView';
+import { SmsCreditsModal } from './components/SmsCreditsModal';
 import { StudioEditorView } from './components/StudioEditorView';
+import { SubscriptionRedeemModal } from './components/SubscriptionRedeemModal';
+import { SuperPromptsView } from './components/SuperPromptsView';
 import { TestsRunnerView } from './components/TestsRunnerView';
 import type { BusinessCategory, PersistedBuildMeta } from './mcldz/config';
 import { runForgePipeline, type ForgeOutput } from './mcldz/forge';
@@ -17,6 +20,13 @@ import { buildBinArchive } from './mcldz/generator';
 import { BUSINESS_IDEAS, type BusinessIdea } from './mcldz/ideas';
 import type { LeadRecord, LogEntry, PaymentMethod } from './mcldz/logger';
 import type { LogoShape } from './mcldz/logo';
+import {
+  computeRemainingDays,
+  createInitialSmsWalletState,
+  createInitialSubscriptionState,
+  type ForgeSubscriptionState,
+  type SmsWalletState,
+} from './mcldz/subscriptionSms';
 import { runAllSuites } from './tests/runner';
 import type { TestSuiteResult } from './tests/types';
 
@@ -43,6 +53,16 @@ export default function App() {
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [persistedBuilds, setPersistedBuilds] = useState<PersistedBuildMeta[]>([]);
+  const [subscription, setSubscription] = useState<ForgeSubscriptionState>(() =>
+    createInitialSubscriptionState(),
+  );
+  const [smsWallet, setSmsWallet] = useState<SmsWalletState>(() =>
+    createInitialSmsWalletState(),
+  );
+  const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
+  const [smsModalOpen, setSmsModalOpen] = useState(false);
+  const [smsModalLeadId, setSmsModalLeadId] = useState<string | null>(null);
+  const [smsModalTab, setSmsModalTab] = useState<'send' | 'buy' | 'history'>('send');
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [testResults, setTestResults] = useState<TestSuiteResult[]>(() => runAllSuites());
@@ -60,11 +80,13 @@ export default function App() {
     let active = true;
     async function loadInitial() {
       try {
-        const [healthRes, leadsRes, logsRes, buildsRes] = await Promise.all([
+        const [healthRes, leadsRes, logsRes, buildsRes, subRes, smsRes] = await Promise.all([
           fetch('/api/health'),
           fetch('/api/leads'),
           fetch('/api/logs'),
           fetch('/api/builds'),
+          fetch('/api/subscription'),
+          fetch('/api/sms-wallet'),
         ]);
         if (!active) return;
         if (healthRes.ok) {
@@ -82,6 +104,14 @@ export default function App() {
         if (buildsRes.ok) {
           const data = (await buildsRes.json()) as { builds?: PersistedBuildMeta[] };
           setPersistedBuilds(data.builds ?? []);
+        }
+        if (subRes.ok) {
+          const data = (await subRes.json()) as { subscription?: ForgeSubscriptionState };
+          if (data.subscription) setSubscription(data.subscription);
+        }
+        if (smsRes.ok) {
+          const data = (await smsRes.json()) as { smsWallet?: SmsWalletState };
+          if (data.smsWallet) setSmsWallet(data.smsWallet);
         }
       } catch {
         // Ignore initial fetch errors; UI remains operational
@@ -171,11 +201,18 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = (await res.json()) as { lead?: LeadRecord; error?: string };
+    const data = (await res.json()) as {
+      lead?: LeadRecord;
+      smsWallet?: SmsWalletState;
+      error?: string;
+    };
     if (!res.ok || !data.lead) {
       throw new Error(data.error || 'Erreur serveur.');
     }
     setLeads((prev) => [data.lead!, ...prev]);
+    if (data.smsWallet) {
+      setSmsWallet(data.smsWallet);
+    }
   };
 
   const handleDeleteLead = async (id: string) => {
@@ -219,6 +256,17 @@ export default function App() {
     }
   };
 
+  const subscriptionDays = useMemo(
+    () => computeRemainingDays(subscription.expiresAt),
+    [subscription.expiresAt],
+  );
+
+  const openSmsModal = (tab: 'send' | 'buy' | 'history' = 'send', leadId: string | null = null) => {
+    setSmsModalTab(tab);
+    setSmsModalLeadId(leadId);
+    setSmsModalOpen(true);
+  };
+
   return (
     <LayoutShell
       activeSection={activeSection}
@@ -233,6 +281,10 @@ export default function App() {
         setExportInitialTab('editor');
         setExportManagerOpen(true);
       }}
+      onOpenSubscriptionRedeem={() => setSubscriptionModalOpen(true)}
+      onOpenSmsCredits={() => openSmsModal('send', null)}
+      subscriptionDays={subscriptionDays}
+      smsBalance={smsWallet.balance}
       testSummaryLabel={testSummaryLabel}
     >
       {activeSection === 'forge' && (
@@ -310,6 +362,34 @@ export default function App() {
         />
       )}
 
+      {activeSection === 'super-prompts' && (
+        <SuperPromptsView
+          brandName={brandName}
+          category={currentForgeSnapshot.effectiveCategory}
+          priceDzd={priceDzd}
+          wilaya={wilaya}
+          geminiConfigured={geminiConfigured}
+          onApplyToForge={(payload) => {
+            setHtmlOverride(null);
+            setBrandName(payload.brandName);
+            setPrompt(payload.prompt);
+            setCategoryOverride(payload.category);
+            setPriceDzd(payload.priceDzd);
+            setWilaya(payload.wilaya);
+            setActiveSection('forge');
+          }}
+          onSendToInnovation={(payload) => {
+            setHtmlOverride(null);
+            setBrandName(payload.brandName);
+            setPrompt(payload.prompt);
+            setCategoryOverride(payload.category);
+            setPriceDzd(payload.priceDzd);
+            setWilaya(payload.wilaya);
+            setActiveSection('innovation');
+          }}
+        />
+      )}
+
       {activeSection === 'batch' && (
         <BatchDeployView
           defaultIncludeCib={includeCib}
@@ -335,6 +415,11 @@ export default function App() {
           defaultProjectTitle={brandName}
           defaultCategory={currentForgeSnapshot.effectiveCategory}
           defaultAmountDzd={priceDzd}
+          subscriptionPlanName={subscription.planName}
+          subscriptionDays={subscriptionDays}
+          smsBalance={smsWallet.balance}
+          onOpenSubscriptionRedeem={() => setSubscriptionModalOpen(true)}
+          onOpenSmsCredits={() => openSmsModal('buy', null)}
           onPaymentSuccess={(lead) => {
             setLeads((prev) => [lead, ...prev]);
           }}
@@ -358,6 +443,9 @@ export default function App() {
           leads={leads}
           logs={logs}
           isLoading={isLoadingData}
+          smsBalance={smsWallet.balance}
+          onOpenSmsCredits={() => openSmsModal('send', null)}
+          onQuickNotifyLead={(lead) => openSmsModal('send', lead.id)}
           onAddLead={handleAddLead}
           onDeleteLead={handleDeleteLead}
         />
@@ -371,6 +459,30 @@ export default function App() {
       )}
 
       {activeSection === 'docs' && <DocsView />}
+
+      <SubscriptionRedeemModal
+        isOpen={subscriptionModalOpen}
+        onClose={() => setSubscriptionModalOpen(false)}
+        subscription={subscription}
+        onRedeemed={(payload) => {
+          setSubscription(payload.subscription);
+          if (payload.smsWallet) setSmsWallet(payload.smsWallet);
+          if (payload.lead) setLeads((prev) => [payload.lead!, ...prev]);
+        }}
+      />
+
+      <SmsCreditsModal
+        isOpen={smsModalOpen}
+        onClose={() => setSmsModalOpen(false)}
+        wallet={smsWallet}
+        leads={leads}
+        initialLeadId={smsModalLeadId}
+        initialTab={smsModalTab}
+        onWalletUpdated={(nextWallet, newLead) => {
+          setSmsWallet(nextWallet);
+          if (newLead) setLeads((prev) => [newLead, ...prev]);
+        }}
+      />
 
       <ExportManagerModal
         isOpen={exportManagerOpen}

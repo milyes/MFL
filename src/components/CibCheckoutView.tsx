@@ -21,6 +21,11 @@ interface CibCheckoutViewProps {
   defaultProjectTitle: string;
   defaultCategory: BusinessCategory;
   defaultAmountDzd: number;
+  subscriptionPlanName: string;
+  subscriptionDays: number;
+  smsBalance: number;
+  onOpenSubscriptionRedeem: () => void;
+  onOpenSmsCredits: () => void;
   onPaymentSuccess: (lead: LeadRecord) => void;
 }
 
@@ -35,6 +40,11 @@ export function CibCheckoutView({
   defaultProjectTitle,
   defaultCategory,
   defaultAmountDzd,
+  subscriptionPlanName,
+  subscriptionDays,
+  smsBalance,
+  onOpenSubscriptionRedeem,
+  onOpenSmsCredits,
   onPaymentSuccess,
 }: CibCheckoutViewProps) {
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('card');
@@ -207,7 +217,49 @@ export function CibCheckoutView({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-5">
+      {/* Forge Studio DZ Subscription & SMS Credits Widget Strip */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+          <div>
+            <span className="text-slate-500 dark:text-slate-400">Licence Forge Studio DZ : </span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {subscriptionPlanName}
+            </span>
+            <span className="text-slate-400 mx-1.5" aria-hidden="true">·</span>
+            <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+              {subscriptionDays} jour(s) restant(s)
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400">Solde Crédits SMS : </span>
+            <span className="font-mono font-semibold tabular-nums text-[#E95420]">
+              {smsBalance} SMS
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSubscriptionRedeem}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E95420] hover:bg-[#d24717] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Ticket className="h-3.5 w-3.5" />
+            <span>Renouveler par Carte / Voucher</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSmsCredits}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[#E95420]" />
+            <span>Gérer & Acheter Crédits SMS</span>
+          </button>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -774,6 +826,7 @@ export function CibCheckoutView({
           )}
         </div>
       </aside>
+      </div>
     </div>
   );
 }

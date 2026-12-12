@@ -18,6 +18,15 @@ import { BUSINESS_IDEAS } from './src/mcldz/ideas.ts';
 import { createLead, createLogEntry, type LeadRecord, type LogEntry } from './src/mcldz/logger.ts';
 import type { LogoShape } from './src/mcldz/logo.ts';
 import { stripTagsAndScripts } from './src/mcldz/security.ts';
+import {
+  applySmsPackPurchase,
+  applySubscriptionRedemption,
+  createInitialSmsWalletState,
+  createInitialSubscriptionState,
+  dispatchSmsNotifications,
+  type ForgeSubscriptionState,
+  type SmsWalletState,
+} from './src/mcldz/subscriptionSms.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,6 +38,8 @@ const BUILDS_DIR = path.resolve(DATA_DIR, 'builds');
 const BATCHES_DIR = path.resolve(DATA_DIR, 'batches');
 const LEADS_FILE = path.resolve(DATA_DIR, 'leads.json');
 const LOGS_FILE = path.resolve(DATA_DIR, 'logs.json');
+const SUBSCRIPTION_FILE = path.resolve(DATA_DIR, 'subscription.json');
+const SMS_WALLET_FILE = path.resolve(DATA_DIR, 'sms-wallet.json');
 
 function ensureDataDirs() {
   fs.mkdirSync(BUILDS_DIR, { recursive: true });
@@ -208,8 +219,32 @@ if (!fs.existsSync(LOGS_FILE)) {
   writeJsonFile(LOGS_FILE, logsStore);
 }
 
+let subscriptionStore: ForgeSubscriptionState = readJsonFile<ForgeSubscriptionState>(
+  SUBSCRIPTION_FILE,
+  createInitialSubscriptionState(),
+);
+if (!fs.existsSync(SUBSCRIPTION_FILE)) {
+  writeJsonFile(SUBSCRIPTION_FILE, subscriptionStore);
+}
+
+let smsWalletStore: SmsWalletState = readJsonFile<SmsWalletState>(
+  SMS_WALLET_FILE,
+  createInitialSmsWalletState(),
+);
+if (!fs.existsSync(SMS_WALLET_FILE)) {
+  writeJsonFile(SMS_WALLET_FILE, smsWalletStore);
+}
+
 function persistLeads() {
   writeJsonFile(LEADS_FILE, leadsStore);
+}
+
+function persistSubscription() {
+  writeJsonFile(SUBSCRIPTION_FILE, subscriptionStore);
+}
+
+function persistSmsWallet() {
+  writeJsonFile(SMS_WALLET_FILE, smsWalletStore);
 }
 
 function appendLog(entry: LogEntry) {
@@ -362,7 +397,205 @@ async function startServer() {
         `${paymentMethod} persisté : ${record.projectTitle} (${record.amountDzd} DZD)`,
       ),
     );
-    res.status(201).json({ lead: record });
+
+    if (smsWalletStore.autoNotifyNewLeads && smsWalletStore.balance > 0) {
+      const autoDispatch = dispatchSmsNotifications(smsWalletStore, {
+        recipients: [record],
+        messageTemplate:
+          'Bonjour {nom}, demande {projet} ({montant}) enregistrée sur Forge Studio DZ ({wilaya}).',
+      });
+      if (autoDispatch.ok) {
+        smsWalletStore = autoDispatch.nextWallet;
+        persistSmsWallet();
+      }
+    }
+
+    res.status(201).json({ lead: record, smsWallet: smsWalletStore });
+  });
+
+  app.get('/api/subscription', (_req, res) => {
+    res.json({ subscription: subscriptionStore });
+  });
+
+  app.post('/api/subscription/redeem', (req, res) => {
+    const body = req.body ?? {};
+    const code = String(body.code || '');
+    const planId = typeof body.planId === 'string' ? body.planId : subscriptionStore.planId;
+    const subscriberName = stripTagsAndScripts(body.subscriberName, 80) || subscriptionStore.subscriberName;
+    const subscriberEmail = stripTagsAndScripts(body.subscriberEmail, 100) || subscriptionStore.subscriberEmail;
+    const phone = stripTagsAndScripts(body.phone, 24) || '0550 12 34 56';
+    const wilaya = stripTagsAndScripts(body.wilaya, 48) || 'Alger';
+
+    const result = applySubscriptionRedemption(subscriptionStore, {
+      code,
+      planId,
+      subscriberName,
+      subscriberEmail,
+    });
+
+    if (!result.ok || !result.record) {
+      res.status(400).json({ error: result.error || 'Code de recharge ou voucher invalide.' });
+      return;
+    }
+
+    subscriptionStore = result.nextState;
+    persistSubscription();
+
+    if (result.record.bonusSmsCredits > 0) {
+      smsWalletStore = {
+        ...smsWalletStore,
+        balance: smsWalletStore.balance + result.record.bonusSmsCredits,
+        totalPurchased: smsWalletStore.totalPurchased + result.record.bonusSmsCredits,
+      };
+      persistSmsWallet();
+    }
+
+    const lead = createLead({
+      fullName: subscriberName,
+      phone,
+      wilaya,
+      category: 'Tech & SaaS',
+      projectTitle: `${result.record.planName} (+${result.record.daysAdded}j)`,
+      amountDzd: result.record.valueDzd,
+      paymentMethod: 'Carte Abonnement',
+      status: 'Validé',
+    });
+    leadsStore.unshift(lead);
+    persistLeads();
+
+    appendLog(
+      createLogEntry(
+        'cib',
+        'OK',
+        `Abonnement Forge Studio DZ renouvelé (${result.record.codeMasked}, +${result.record.daysAdded}j, +${result.record.bonusSmsCredits} SMS)`,
+      ),
+    );
+
+    res.status(201).json({
+      subscription: subscriptionStore,
+      redemption: result.record,
+      smsWallet: smsWalletStore,
+      lead,
+    });
+  });
+
+  app.get('/api/sms-wallet', (_req, res) => {
+    res.json({ smsWallet: smsWalletStore });
+  });
+
+  app.patch('/api/sms-wallet/settings', (req, res) => {
+    const body = req.body ?? {};
+    if (typeof body.autoNotifyNewLeads === 'boolean') {
+      smsWalletStore = {
+        ...smsWalletStore,
+        autoNotifyNewLeads: body.autoNotifyNewLeads,
+      };
+      persistSmsWallet();
+    }
+    res.json({ smsWallet: smsWalletStore });
+  });
+
+  app.post('/api/sms-wallet/purchase', (req, res) => {
+    const body = req.body ?? {};
+    const packId = String(body.packId || '');
+    const buyerName = stripTagsAndScripts(body.buyerName, 80) || 'Équipe Forge Studio DZ';
+    const phone = stripTagsAndScripts(body.phone, 24) || '0550 12 34 56';
+    const wilaya = stripTagsAndScripts(body.wilaya, 48) || 'Alger';
+    const paymentMethod =
+      body.paymentMethod === 'Edahabia' ||
+      body.paymentMethod === 'SMS Crédit' ||
+      body.paymentMethod === 'Carte Abonnement'
+        ? body.paymentMethod
+        : 'CIB';
+
+    const result = applySmsPackPurchase(smsWalletStore, {
+      packId,
+      paymentMethod,
+      buyerName,
+    });
+
+    if (!result.ok || !result.pack || !result.purchase) {
+      res.status(400).json({ error: result.error || 'Achat pack SMS impossible.' });
+      return;
+    }
+
+    smsWalletStore = result.nextWallet;
+    persistSmsWallet();
+
+    const lead = createLead({
+      fullName: buyerName,
+      phone,
+      wilaya,
+      category: 'Tech & SaaS',
+      projectTitle: `${result.pack.name} (${result.pack.credits} SMS)`,
+      amountDzd: result.pack.priceDzd,
+      paymentMethod,
+      status: 'Validé',
+    });
+    leadsStore.unshift(lead);
+    persistLeads();
+
+    appendLog(
+      createLogEntry(
+        'cib',
+        'OK',
+        `Achat ${result.pack.credits} crédits SMS (${result.pack.priceDzd} DZD via ${paymentMethod})`,
+      ),
+    );
+
+    res.status(201).json({
+      smsWallet: smsWalletStore,
+      purchase: result.purchase,
+      lead,
+    });
+  });
+
+  app.post('/api/sms-wallet/send', (req, res) => {
+    const body = req.body ?? {};
+    const leadIds = Array.isArray(body.leadIds) ? body.leadIds.map(String) : [];
+    const messageTemplate = stripTagsAndScripts(body.messageTemplate, 320);
+
+    const targetLeads =
+      leadIds.length > 0
+        ? leadsStore.filter((l) => leadIds.includes(l.id))
+        : Array.isArray(body.customRecipients)
+          ? body.customRecipients.map((r: Record<string, unknown>, idx: number) => ({
+              id: `custom-${idx}`,
+              fullName: stripTagsAndScripts(r.fullName, 80) || 'Client DZ',
+              phone: stripTagsAndScripts(r.phone, 24),
+              wilaya: stripTagsAndScripts(r.wilaya, 48) || 'Alger',
+              projectTitle: stripTagsAndScripts(r.projectTitle, 80) || 'Forge Studio DZ',
+              amountDzd: Number(r.amountDzd) || 4500,
+            }))
+          : [];
+
+    const result = dispatchSmsNotifications(smsWalletStore, {
+      recipients: targetLeads,
+      messageTemplate,
+    });
+
+    if (!result.ok) {
+      res.status(400).json({ error: result.error || 'Échec d’envoi SMS.' });
+      return;
+    }
+
+    smsWalletStore = result.nextWallet;
+    persistSmsWallet();
+
+    const sentCount = result.sentRecords.filter((r) => r.status === 'Envoyé').length;
+    appendLog(
+      createLogEntry(
+        'logger',
+        'OK',
+        `Notification SMS instantanée envoyée à ${sentCount} lead(s) DZ (solde restant: ${smsWalletStore.balance} SMS)`,
+      ),
+    );
+
+    res.status(201).json({
+      smsWallet: smsWalletStore,
+      sentRecords: result.sentRecords,
+      sentCount,
+    });
   });
 
   app.delete('/api/leads/:id', (req, res) => {
@@ -748,6 +981,134 @@ Besoin innovation IA : ${prompt}`,
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Erreur serveur Gemini.';
       appendLog(createLogEntry('generator', 'ERROR', `Échec module IA Innovation : ${message}`));
+      res.status(502).json({ error: `Erreur API Gemini : ${message}` });
+    }
+  });
+
+  app.post('/api/super-prompts/enhance', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Clé GEMINI_API_KEY absente ou non configurée dans Settings > Secrets. Utilisez le mode Générateur Local MCL ou configurez la clé.',
+      });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const brief = stripTagsAndScripts(body.brief, 1000);
+    const brandName = stripTagsAndScripts(body.brandName, 64) || 'MCL_MILYES Pro';
+    const wilaya = stripTagsAndScripts(body.wilaya, 60) || 'Alger · 58 Wilayas';
+    const category: BusinessCategory = MCLDZ_CONFIG.categories.includes(body.category)
+      ? body.category
+      : 'Tech & SaaS';
+    const priceDzd = Math.max(100, Math.round(Number(body.priceDzd) || 9500));
+
+    if (!brief) {
+      res.status(400).json({ error: 'Décrivez le produit ou la commande haut niveau à générer.' });
+      return;
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Transforme ce besoin en commande et prompt produit haut niveau MCL_MILYES pour le marché algérien :
+Marque cible : ${brandName}
+Secteur : ${category}
+Wilaya / Couverture : ${wilaya}
+Tarif cible : ${priceDzd} DZD
+Brief : ${brief}`,
+        config: {
+          systemInstruction:
+            'Tu es architecte produit senior MCL_MILYES spécialisé dans les systèmes SaaS, e-commerce 58 wilayas et passerelles CIB/Edahabia. Rédige des prompts produits exécutifs précis, actionnables et chiffrés en français.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: {
+                type: Type.STRING,
+                description: 'Titre exécutif court de la commande produit (4 à 9 mots).',
+              },
+              brandSuggestion: {
+                type: Type.STRING,
+                description: 'Nom de marque professionnel suggéré.',
+              },
+              tier: {
+                type: Type.STRING,
+                description: 'Un seul parmi : Exécutif, Architecture, Commerce DZ, Croissance.',
+              },
+              priceDzd: {
+                type: Type.INTEGER,
+                description: 'Tarif recommandé en DZD (minimum 1500).',
+              },
+              masterPrompt: {
+                type: Type.STRING,
+                description:
+                  'Prompt produit haut niveau détaillé en 2 à 3 phrases couvrant architecture, valeur client et intégration CIB/58 wilayas.',
+              },
+              deliverables: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Exactement 3 livrables techniques ou business concrets.',
+              },
+            },
+            required: ['title', 'brandSuggestion', 'tier', 'priceDzd', 'masterPrompt', 'deliverables'],
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawJson) as {
+        title?: string;
+        brandSuggestion?: string;
+        tier?: string;
+        priceDzd?: number;
+        masterPrompt?: string;
+        deliverables?: string[];
+      };
+
+      const allowedTiers = ['Exécutif', 'Architecture', 'Commerce DZ', 'Croissance'] as const;
+      const tier = allowedTiers.includes(parsed.tier as (typeof allowedTiers)[number])
+        ? (parsed.tier as (typeof allowedTiers)[number])
+        : 'Exécutif';
+      const resolvedBrand = stripTagsAndScripts(parsed.brandSuggestion, 64) || brandName;
+      const resolvedPrice = Math.max(1500, Math.round(Number(parsed.priceDzd) || priceDzd));
+      const resolvedTitle = stripTagsAndScripts(parsed.title, 90) || `Module Exécutif · ${resolvedBrand}`;
+      const resolvedPrompt = stripTagsAndScripts(parsed.masterPrompt, 900) || brief;
+      const rawDel = Array.isArray(parsed.deliverables) ? parsed.deliverables : [];
+
+      const command = {
+        id: `cmd-gemini-${Date.now()}`,
+        code: 'CMD-IA',
+        title: resolvedTitle,
+        tier,
+        category,
+        brandSuggestion: resolvedBrand,
+        defaultWilaya: wilaya,
+        priceDzd: resolvedPrice,
+        commandLine: `/prompt --brand="${resolvedBrand}" --cat="${category}" --wilaya="${wilaya}" --price=${resolvedPrice} --tier=${tier.toLowerCase().replace(/\s+/g, '-')}`,
+        masterPrompt: resolvedPrompt,
+        deliverables: [
+          stripTagsAndScripts(rawDel[0], 140) || `Architecture web autonome ${resolvedBrand}`,
+          stripTagsAndScripts(rawDel[1], 140) || 'Paiement CIB / Edahabia / SMS Crédit sécurisé',
+          stripTagsAndScripts(rawDel[2], 140) || `Déploiement ciblé (${wilaya}) & export PKG`,
+        ] as [string, string, string],
+        keywords: [category, tier, 'Gemini IA', 'MCL_MILYES'],
+        isCustom: true,
+      };
+
+      appendLog(
+        createLogEntry(
+          'generator',
+          'OK',
+          `Super Prompt haut niveau généré via gemini-4-hydrogen : ${command.title}`,
+        ),
+      );
+
+      res.json({ command });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erreur serveur Gemini.';
+      appendLog(createLogEntry('generator', 'ERROR', `Échec Super Prompt IA : ${message}`));
       res.status(502).json({ error: `Erreur API Gemini : ${message}` });
     }
   });
