@@ -6,8 +6,14 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import { runBatchDeploy } from './src/mcldz/batchDeploy.ts';
+import { detectCategory } from './src/mcldz/analyzer.ts';
 import { CATEGORY_PROFILES, MCLDZ_CONFIG, type BusinessCategory } from './src/mcldz/config.ts';
-import { buildBinArchive, generateTemplateHtml } from './src/mcldz/generator.ts';
+import {
+  buildAi23nExecHtml,
+  buildBinArchive,
+  buildPkgArchive,
+  generateTemplateHtml,
+} from './src/mcldz/generator.ts';
 import { BUSINESS_IDEAS } from './src/mcldz/ideas.ts';
 import { createLead, createLogEntry, type LeadRecord, type LogEntry } from './src/mcldz/logger.ts';
 import type { LogoShape } from './src/mcldz/logo.ts';
@@ -323,6 +329,8 @@ async function startServer() {
     const paymentMethod =
       body.paymentMethod === 'CIB' ||
       body.paymentMethod === 'Edahabia' ||
+      body.paymentMethod === 'SMS Crédit' ||
+      body.paymentMethod === 'Carte Abonnement' ||
       body.paymentMethod === 'Lead Web'
         ? body.paymentMethod
         : 'Lead Web';
@@ -627,6 +635,256 @@ Description fournie : ${prompt}`,
       appendLog(createLogEntry('generator', 'ERROR', `Échec Gemini : ${message}`));
       res.status(502).json({ error: `Erreur API Gemini : ${message}` });
     }
+  });
+
+  app.post('/api/ai-innovation/build-html', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Clé GEMINI_API_KEY absente ou non configurée dans Settings > Secrets. Utilisez le mode Local AI23N ou configurez la clé.',
+      });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const brandName = stripTagsAndScripts(body.brandName, 64) || 'MCL_MILYES';
+    const prompt = stripTagsAndScripts(body.prompt, 1200);
+    const category: BusinessCategory = MCLDZ_CONFIG.categories.includes(body.category)
+      ? body.category
+      : 'Tech & SaaS';
+    const priceDzd = Math.max(100, Math.round(Number(body.priceDzd) || 4500));
+    const wilaya = stripTagsAndScripts(body.wilaya, 60) || 'Alger · 58 Wilayas';
+
+    if (!prompt) {
+      res.status(400).json({ error: 'Veuillez décrire le module IA innovation à construire.' });
+      return;
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Conçois un module HTML5 autonome interactif (AI23N BUILD HTML) en français pour un site algérien.
+Marque : ${brandName}
+Secteur : ${category}
+Zone / Wilaya : ${wilaya}
+Tarif de référence : ${priceDzd} DZD
+Besoin innovation IA : ${prompt}`,
+        config: {
+          systemInstruction:
+            'Tu es un ingénieur frontend senior spécialisé en widgets HTML5 autonomes sans dépendances externes. Produis un bloc <section class="ai23n-mod"> propre, accessible, avec des IDs uniques préfixés "ai23nGem", du CSS scoped minimal et du JS vanilla fonctionnel (sans balise <script> ni <style> dans les champs dédiés).',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: {
+                type: Type.STRING,
+                description: 'Titre court du module IA innovation (4 à 8 mots).',
+              },
+              summary: {
+                type: Type.STRING,
+                description: 'Description fonctionnelle en 1 phrase.',
+              },
+              innovationScore: {
+                type: Type.INTEGER,
+                description: 'Score d impact innovation entre 80 et 99.',
+              },
+              htmlSection: {
+                type: Type.STRING,
+                description:
+                  'Fragment HTML <section class="ai23n-mod">...</section> interactif avec inputs/boutons et zone .ai23n-output.',
+              },
+              cssSnippet: {
+                type: Type.STRING,
+                description: 'Règles CSS complémentaires (sans balise <style>).',
+              },
+              jsSnippet: {
+                type: Type.STRING,
+                description: 'Script JS vanilla IIFE interactif (sans balise <script>).',
+              },
+            },
+            required: ['title', 'summary', 'innovationScore', 'htmlSection', 'cssSnippet', 'jsSnippet'],
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawJson) as {
+        title?: string;
+        summary?: string;
+        innovationScore?: number;
+        htmlSection?: string;
+        cssSnippet?: string;
+        jsSnippet?: string;
+      };
+
+      const cleanSection = String(parsed.htmlSection || '')
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .trim();
+
+      const moduleSpec = {
+        id: `custom-gemini-${Date.now()}`,
+        code: 'IA-GEMINI-MOD',
+        title: stripTagsAndScripts(parsed.title, 80) || `Module IA · ${brandName}`,
+        summary: stripTagsAndScripts(parsed.summary, 220) || prompt,
+        innovationScore: Math.min(99, Math.max(75, Math.round(Number(parsed.innovationScore) || 94))),
+        source: 'gemini' as const,
+        htmlSection:
+          cleanSection ||
+          `<section class="ai23n-mod"><div class="ai23n-mod-head"><span class="ai23n-code">IA-GEMINI-MOD</span><h3>${brandName}</h3></div><p class="ai23n-desc">${prompt}</p></section>`,
+        cssSnippet: String(parsed.cssSnippet || '').replace(/<\/?style[^>]*>/gi, ''),
+        jsSnippet: String(parsed.jsSnippet || '').replace(/<\/?script[^>]*>/gi, ''),
+      };
+
+      appendLog(
+        createLogEntry(
+          'generator',
+          'OK',
+          `Module IA Innovation généré via gemini-4-hydrogen : ${moduleSpec.title}`,
+        ),
+      );
+
+      res.json({ module: moduleSpec });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erreur serveur Gemini.';
+      appendLog(createLogEntry('generator', 'ERROR', `Échec module IA Innovation : ${message}`));
+      res.status(502).json({ error: `Erreur API Gemini : ${message}` });
+    }
+  });
+
+  function compilePromptExecPkg(input: {
+    prompt?: unknown;
+    brandName?: unknown;
+    wilaya?: unknown;
+    priceDzd?: unknown;
+    category?: unknown;
+    includeCib?: unknown;
+    logoShape?: unknown;
+  }) {
+    const promptText =
+      stripTagsAndScripts(input.prompt, 1200) ||
+      'Plateforme SaaS & commerce algérien avec paiement CIB / Edahabia';
+    const analysis = detectCategory(promptText);
+    const category: BusinessCategory =
+      typeof input.category === 'string' &&
+      MCLDZ_CONFIG.categories.includes(input.category as BusinessCategory)
+        ? (input.category as BusinessCategory)
+        : analysis.category;
+    const brandName = stripTagsAndScripts(input.brandName, 64) || 'AI23N Exec DZ';
+    const wilaya = stripTagsAndScripts(input.wilaya, 60) || 'Alger · 58 Wilayas';
+    const priceDzd = Math.max(
+      100,
+      Math.round(Number(input.priceDzd) || analysis.recommendedPriceDzd),
+    );
+    const includeCib = input.includeCib !== false;
+    const logoShape: LogoShape =
+      input.logoShape === 'crescent-spark' ||
+      input.logoShape === 'orbit-grid' ||
+      input.logoShape === 'monogram-shield'
+        ? input.logoShape
+        : 'hex-forge';
+
+    const forgeHtml = generateTemplateHtml({
+      brandName,
+      headline: brandName,
+      description: promptText,
+      category,
+      priceDzd,
+      wilaya,
+      includeCib,
+      logoShape,
+      features: analysis.matchedKeywords.length
+        ? analysis.matchedKeywords.slice(0, 3).map((kw) => `Module optimisé : ${kw}`)
+        : undefined,
+    });
+
+    const execHtml = buildAi23nExecHtml({
+      appName: 'Ubuntu Intelligence · MCL_MILYES',
+      version: MCLDZ_CONFIG.runtimeTag,
+      activeBrand: brandName,
+      activeCategory: category,
+      activePriceDzd: priceDzd,
+      promptText,
+    });
+
+    const pkgResult = buildPkgArchive({
+      brandName,
+      category,
+      wilaya,
+      priceDzd,
+      prompt: promptText,
+      execHtml,
+      forgeHtml,
+      version: MCLDZ_CONFIG.runtimeTag,
+    });
+
+    const pkgFilename = `ai23n-build-html-exec-${safeSlug(brandName)}.pkg`;
+    return {
+      pkgFilename,
+      analysis,
+      execHtml,
+      forgeHtml,
+      pkgBytes: pkgResult.bytes,
+      manifest: pkgResult.manifest,
+    };
+  }
+
+  app.get('/prompt', (req, res) => {
+    const compiled = compilePromptExecPkg({
+      prompt: req.query.q ?? req.query.prompt,
+      brandName: req.query.brandName,
+      wilaya: req.query.wilaya,
+      priceDzd: req.query.priceDzd,
+      category: req.query.category,
+    });
+
+    if (req.query.download === '1' || req.accepts(['json', 'octet-stream']) === 'octet-stream') {
+      res.setHeader('Content-Disposition', `attachment; filename="${compiled.pkgFilename}"`);
+      res.type('application/octet-stream').send(Buffer.from(compiled.pkgBytes));
+      return;
+    }
+
+    res.json({
+      ok: true,
+      route: '/prompt',
+      pkgFilename: compiled.pkgFilename,
+      pkgBytesLength: compiled.pkgBytes.length,
+      analysis: {
+        category: compiled.analysis.category,
+        confidence: compiled.analysis.confidence,
+        matchedKeywords: compiled.analysis.matchedKeywords,
+      },
+      manifest: compiled.manifest,
+      execHtml: compiled.execHtml,
+      forgeHtml: compiled.forgeHtml,
+    });
+  });
+
+  app.post('/prompt', (req, res) => {
+    const body = req.body ?? {};
+    const compiled = compilePromptExecPkg(body);
+    appendLog(
+      createLogEntry(
+        'generator',
+        'OK',
+        `Package /prompt compilé : ${compiled.pkgFilename} (${compiled.pkgBytes.length} o)`,
+      ),
+    );
+    res.status(201).json({
+      ok: true,
+      route: '/prompt',
+      pkgFilename: compiled.pkgFilename,
+      pkgBytesLength: compiled.pkgBytes.length,
+      pkgBase64: Buffer.from(compiled.pkgBytes).toString('base64'),
+      analysis: {
+        category: compiled.analysis.category,
+        confidence: compiled.analysis.confidence,
+        matchedKeywords: compiled.analysis.matchedKeywords,
+      },
+      manifest: compiled.manifest,
+      execHtml: compiled.execHtml,
+      forgeHtml: compiled.forgeHtml,
+    });
   });
 
   if (process.env.NODE_ENV !== 'production') {

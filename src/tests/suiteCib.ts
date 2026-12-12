@@ -3,6 +3,8 @@ import {
   luhnCheck,
   renderCibWidgetHtml,
   validateCibForm,
+  validateSmsCreditForm,
+  validateSubscriptionRechargeForm,
 } from '../mcldz/cib';
 import { assert, assertEqual, type TestSuiteDefinition } from './types';
 
@@ -97,6 +99,65 @@ export const cibSuite: TestSuiteDefinition = {
         });
         assert(!html.includes('<script>'), 'XSS interdit dans le widget CIB.');
         assert(html.includes('CIB / Edahabia'), 'Libellé CIB / Edahabia attendu.');
+        assert(html.includes('SMS Crédit'), 'Option SMS Crédit attendue dans le widget.');
+        assert(html.includes('Carte Abonnement'), 'Option Carte Abonnement attendue dans le widget.');
+      },
+    },
+    {
+      id: 'cib-08',
+      name: 'Valide un paiement SMS Crédit avec détection opérateur Mobilis / Djezzy / Ooredoo',
+      run: () => {
+        const res = validateSmsCreditForm({
+          fullName: 'Karim Ziani',
+          phone: '0661 45 77 12',
+          otpCode: '4829',
+          amountDzd: 1000,
+          wilaya: 'Alger',
+        });
+        assert(res.valid, `Erreurs inattendues : ${res.errors.join(', ')}`);
+        assertEqual(res.operator, 'Mobilis');
+        assertEqual(res.shortCode, '6600');
+        assertEqual(res.totalDebitedDzd, 1020);
+      },
+    },
+    {
+      id: 'cib-09',
+      name: 'Rejette un paiement SMS Crédit avec OTP invalide ou montant > 25 000 DZD',
+      run: () => {
+        const res = validateSmsCreditForm({
+          fullName: 'Karim Ziani',
+          phone: '0770 91 34 05',
+          otpCode: '12',
+          amountDzd: 40000,
+          wilaya: 'Oran',
+        });
+        assert(!res.valid && res.errors.length >= 2, 'OTP court et plafond > 25000 DZD refusés.');
+      },
+    },
+    {
+      id: 'cib-10',
+      name: 'Valide une recharge carte abonnement 16 chiffres et rejette un PIN invalide',
+      run: () => {
+        const ok = validateSubscriptionRechargeForm({
+          fullName: 'Samira Djebar',
+          phone: '0553 77 14 62',
+          voucherCode: '4490 8821 3304 1920',
+          planId: 'trimestriel-90',
+          amountDzd: 6900,
+          wilaya: 'Tlemcen',
+        });
+        assert(ok.valid, `Erreurs inattendues : ${ok.errors.join(', ')}`);
+        assertEqual(ok.durationDays, 90);
+
+        const bad = validateSubscriptionRechargeForm({
+          fullName: 'Samira Djebar',
+          phone: '0553 77 14 62',
+          voucherCode: '1234',
+          planId: 'mensuel-30',
+          amountDzd: 2500,
+          wilaya: 'Tlemcen',
+        });
+        assert(!bad.valid, 'Code PIN < 14 chiffres doit être rejeté.');
       },
     },
   ],

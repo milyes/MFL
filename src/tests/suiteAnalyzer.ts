@@ -1,6 +1,7 @@
 import { detectCategory, extractKeywords } from '../mcldz/analyzer';
 import { BUSINESS_IDEAS } from '../mcldz/ideas';
 import { MCLDZ_CONFIG } from '../mcldz/config';
+import { WILAYAS_58, findWilayaByName } from '../mcldz/wilayas';
 import { assert, assertEqual, type TestSuiteDefinition } from './types';
 
 export const analyzerSuite: TestSuiteDefinition = {
@@ -89,6 +90,29 @@ export const analyzerSuite: TestSuiteDefinition = {
       run: () => {
         const res = detectCategory('Boutique produit livraison');
         assertEqual(res.breakdown.length, 5);
+      },
+    },
+    {
+      id: 'ana-11',
+      name: 'La liste officielle contient exactement 58 wilayas algériennes (01 à 58)',
+      run: () => {
+        assertEqual(WILAYAS_58.length, 58);
+        const codes = new Set(WILAYAS_58.map((w) => w.code));
+        assertEqual(codes.size, 58);
+        assertEqual(WILAYAS_58[0].code, '01');
+        assertEqual(WILAYAS_58[0].name, 'Adrar');
+        assertEqual(WILAYAS_58[57].code, '58');
+        assertEqual(WILAYAS_58[57].name, 'El Meniaa');
+      },
+    },
+    {
+      id: 'ana-12',
+      name: 'findWilayaByName résout par nom, code ou libellé formaté',
+      run: () => {
+        assertEqual(findWilayaByName('Alger')?.code, '16');
+        assertEqual(findWilayaByName('31')?.name, 'Oran');
+        assertEqual(findWilayaByName('58 — El Meniaa')?.region, 'Sud');
+        assertEqual(findWilayaByName(''), undefined);
       },
     },
   ],

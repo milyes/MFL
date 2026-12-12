@@ -1,22 +1,27 @@
 import React, { useState } from 'react';
 import {
+  Code2,
   CreditCard,
   Database,
   Download,
   FileCode2,
   FlaskConical,
   Hammer,
+  Laptop,
   Layers,
   Lightbulb,
   Menu,
   Moon,
   PenTool,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
 
 export type NavSection =
   | 'forge'
+  | 'studio'
+  | 'innovation'
   | 'batch'
   | 'ideas'
   | 'cib'
@@ -31,6 +36,7 @@ interface LayoutShellProps {
   isDark: boolean;
   onToggleTheme: () => void;
   onExportBin: () => void;
+  onOpenExportEditor: () => void;
   testSummaryLabel: string;
   children: React.ReactNode;
 }
@@ -41,9 +47,11 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'forge', label: 'Forge Principale', icon: Hammer },
+  { id: 'studio', label: 'Studio Éditor Webapp', icon: Laptop },
+  { id: 'innovation', label: 'Modules IA Innovation', icon: Sparkles },
   { id: 'batch', label: 'Déploiement Batch', icon: Layers },
   { id: 'ideas', label: 'Idées & Analyseur', icon: Lightbulb },
-  { id: 'cib', label: 'Paiement CIB / Edahabia', icon: CreditCard },
+  { id: 'cib', label: 'Paiements CIB · SMS · Recharge', icon: CreditCard },
   { id: 'logo', label: 'Studio Logo SVG', icon: PenTool },
   { id: 'logger', label: 'Leads & Journaux', icon: Database },
   { id: 'tests', label: 'Suite de Tests', icon: FlaskConical },
@@ -52,9 +60,11 @@ const NAV_ITEMS: Array<{
 
 const SECTION_LABELS: Record<NavSection, string> = {
   forge: 'Forge Principale',
+  studio: 'Studio Éditor Webapp (HTML5 / CSS / JS)',
+  innovation: 'Modules IA Innovation · AI23N BUILD HTML',
   batch: 'Déploiement Batch (mcl_batch_deploy)',
   ideas: 'Idées & Analyseur Sectoriel',
-  cib: 'Passerelle CIB / Edahabia',
+  cib: 'Passerelle CIB · SMS Crédit · Recharge Abonnement',
   logo: 'Studio Logo Vectoriel SVG',
   logger: 'Leads & Journaux JSON',
   tests: 'Suite de Tests Automatisés',
@@ -67,6 +77,7 @@ export function LayoutShell({
   isDark,
   onToggleTheme,
   onExportBin,
+  onOpenExportEditor,
   testSummaryLabel,
   children,
 }: LayoutShellProps) {
@@ -187,7 +198,15 @@ export function LayoutShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenExportEditor}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Code2 className="h-3.5 w-3.5 text-[#E95420]" />
+              <span>Export Manager Editor</span>
+            </button>
             <button
               type="button"
               onClick={onExportBin}

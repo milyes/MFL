@@ -144,10 +144,27 @@ export interface Ai23nBuildOptions {
   activeBrand: string;
   activeCategory: BusinessCategory;
   activePriceDzd: number;
+  promptText?: string;
   modules?: Ai23nModuleItem[];
+  innovationModules?: Ai23nModuleItem[];
 }
 
 export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
+  const baseModules: Ai23nModuleItem[] = options.modules ?? [
+    { id: 'forge', title: 'Forge Principale (forge.py)', isOpen: true },
+    { id: 'batch', title: 'Déploiement Batch (mcl_batch_deploy.py)', isOpen: true },
+    { id: 'analyzer', title: 'Analyseur Sectoriel (analyzer.py)', isOpen: false },
+    { id: 'cib', title: 'Passerelle CIB / Edahabia (cib.py)', isOpen: true },
+    { id: 'logo', title: 'Studio Logo SVG (logo.py)', isOpen: false },
+    { id: 'security', title: 'Pare-feu XSS & +213 (security.py)', isOpen: true },
+    { id: 'error_handler', title: 'Gestionnaire Erreurs (error_handler.py)', isOpen: false },
+    { id: 'logger', title: 'Journaux & Leads JSON (logger.py)', isOpen: false },
+  ];
+
+  const mergedModules = options.innovationModules?.length
+    ? [...baseModules, ...options.innovationModules]
+    : baseModules;
+
   const snapshot = {
     appName: sanitize(options.appName || 'MCL_MILYES — Ubuntu Intelligence', 80),
     version: sanitize(options.version || 'AI23N-v2.3', 32),
@@ -156,17 +173,9 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
       brand: sanitize(options.activeBrand || 'MCLDZ Projet', 64),
       category: options.activeCategory,
       priceDzd: Math.max(100, Math.round(options.activePriceDzd || 4500)),
+      prompt: sanitize(options.promptText || '', 300),
     },
-    apps: options.modules ?? [
-      { id: 'forge', title: 'Forge Principale (forge.py)', isOpen: true },
-      { id: 'batch', title: 'Déploiement Batch (mcl_batch_deploy.py)', isOpen: true },
-      { id: 'analyzer', title: 'Analyseur Sectoriel (analyzer.py)', isOpen: false },
-      { id: 'cib', title: 'Passerelle CIB / Edahabia (cib.py)', isOpen: true },
-      { id: 'logo', title: 'Studio Logo SVG (logo.py)', isOpen: false },
-      { id: 'security', title: 'Pare-feu XSS & +213 (security.py)', isOpen: true },
-      { id: 'error_handler', title: 'Gestionnaire Erreurs (error_handler.py)', isOpen: false },
-      { id: 'logger', title: 'Journaux & Leads JSON (logger.py)', isOpen: false },
-    ],
+    apps: mergedModules,
   };
 
   // Prevent </script> breakout inside inline script JSON
@@ -375,13 +384,21 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
         return;
       }
       if (cmd === 'help') {
-        log('Commandes : help, status, apps, project, ping, bin, clear', 'line-ok');
+        log('Commandes : help, status, apps, project, /prompt, ping, bin, clear', 'line-ok');
       } else if (cmd === 'status') {
-        log('[AI23N] Noyau opérationnel | Architecture HTML5 Exec | Modules: ' + SNAPSHOT.apps.length, 'line-ok');
+        log('[AI23N] Noyau opérationnel | Architecture HTML5 Exec.pkg | Modules: ' + SNAPSHOT.apps.length, 'line-ok');
       } else if (cmd === 'apps') {
         SNAPSHOT.apps.forEach(function(a) { log(' - ' + a.id + ' (' + a.title + ')', 'line-sys'); });
       } else if (cmd === 'project') {
         log('Projet : ' + SNAPSHOT.activeProject.brand + ' | Secteur : ' + SNAPSHOT.activeProject.category + ' | Tarif : ' + SNAPSHOT.activeProject.priceDzd + ' DZD', 'line-ok');
+      } else if (cmd === '/prompt' || cmd.startsWith('/prompt ')) {
+        const inlinePrompt = raw.slice(7).trim();
+        if (inlinePrompt) {
+          SNAPSHOT.activeProject.prompt = inlinePrompt;
+          log('[/prompt] Prompt mis à jour : ' + inlinePrompt, 'line-ok');
+        } else {
+          log('[/prompt] Actif : ' + (SNAPSHOT.activeProject.prompt || 'Aucun prompt défini'), 'line-ok');
+        }
       } else if (cmd === 'ping') {
         log('64 bytes from ai23n-core: icmp_seq=1 ttl=64 time=0.04 ms', 'line-ok');
       } else if (cmd === 'bin') {
@@ -429,20 +446,133 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
 </html>`;
 }
 
+export interface Ai23nPkgManifest {
+  format: 'AI23N-BUILD-HTML-EXEC-PKG';
+  version: string;
+  route: '/prompt';
+  createdAt: string;
+  brandName: string;
+  category: BusinessCategory;
+  wilaya: string;
+  priceDzd: number;
+  prompt: string;
+  execHtmlBytes: number;
+  forgeHtmlBytes: number;
+}
+
+export interface Ai23nPkgBuildResult {
+  bytes: Uint8Array;
+  manifest: Ai23nPkgManifest;
+}
+
+export function buildPkgArchive(params: {
+  brandName: string;
+  category: BusinessCategory;
+  wilaya: string;
+  priceDzd: number;
+  prompt: string;
+  execHtml: string;
+  forgeHtml: string;
+  version?: string;
+}): Ai23nPkgBuildResult {
+  const encoder = new TextEncoder();
+  const execBytes = encoder.encode(params.execHtml);
+  const forgeBytes = encoder.encode(params.forgeHtml);
+
+  const manifest: Ai23nPkgManifest = {
+    format: 'AI23N-BUILD-HTML-EXEC-PKG',
+    version: params.version || 'AI23N-v2.3',
+    route: '/prompt',
+    createdAt: new Date().toISOString(),
+    brandName: sanitize(params.brandName || 'MCLDZ Projet', 64),
+    category: params.category,
+    wilaya: sanitize(params.wilaya || 'Alger · 58 Wilayas', 60),
+    priceDzd: Math.max(100, Math.round(params.priceDzd || 4500)),
+    prompt: sanitize(params.prompt || '', 1200),
+    execHtmlBytes: execBytes.length,
+    forgeHtmlBytes: forgeBytes.length,
+  };
+
+  const envelopeJson = JSON.stringify(
+    {
+      manifest,
+      execHtml: params.execHtml,
+      forgeHtml: params.forgeHtml,
+    },
+    null,
+    2,
+  );
+  const payload = encoder.encode(envelopeJson);
+  // Magic header: "AI23N-PKG\0" (10 bytes)
+  const header = new Uint8Array([0x41, 0x49, 0x32, 0x33, 0x4e, 0x2d, 0x50, 0x4b, 0x47, 0x00]);
+  const pkg = new Uint8Array(header.length + payload.length);
+  pkg.set(header, 0);
+  pkg.set(payload, header.length);
+  return { bytes: pkg, manifest };
+}
+
 export interface BinInspectionResult {
   validMagic: boolean;
+  archiveType: 'AI23N-BIN' | 'AI23N-PKG' | 'UNKNOWN';
   magicHex: string;
   versionLabel: string;
   totalBytes: number;
   payloadBytes: number;
   htmlPreview: string;
+  pkgManifest?: Ai23nPkgManifest;
 }
 
 export function inspectBinArchive(bytes: Uint8Array): BinInspectionResult {
-  const headerSlice = bytes.slice(0, 8);
+  const isPkg =
+    bytes.length >= 10 &&
+    bytes[0] === 0x41 && // A
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x32 && // 2
+    bytes[3] === 0x33 && // 3
+    bytes[4] === 0x4e && // N
+    bytes[5] === 0x2d && // -
+    bytes[6] === 0x50 && // P
+    bytes[7] === 0x4b && // K
+    bytes[8] === 0x47; // G
+
+  const headerSlice = bytes.slice(0, isPkg ? 10 : 8);
   const magicHex = Array.from(headerSlice)
     .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
     .join(' ');
+
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+
+  if (isPkg) {
+    const payload = bytes.slice(10);
+    const decoded = decoder.decode(payload);
+    try {
+      const parsed = JSON.parse(decoded) as {
+        manifest?: Ai23nPkgManifest;
+        execHtml?: string;
+        forgeHtml?: string;
+      };
+      return {
+        validMagic: true,
+        archiveType: 'AI23N-PKG',
+        magicHex,
+        versionLabel: parsed.manifest?.version || 'PKG v1.0',
+        totalBytes: bytes.length,
+        payloadBytes: payload.length,
+        htmlPreview: parsed.execHtml || parsed.forgeHtml || decoded,
+        pkgManifest: parsed.manifest,
+      };
+    } catch {
+      return {
+        validMagic: true,
+        archiveType: 'AI23N-PKG',
+        magicHex,
+        versionLabel: 'PKG v1.0',
+        totalBytes: bytes.length,
+        payloadBytes: payload.length,
+        htmlPreview: decoded,
+      };
+    }
+  }
 
   const validMagic =
     bytes.length >= 8 &&
@@ -454,10 +584,10 @@ export function inspectBinArchive(bytes: Uint8Array): BinInspectionResult {
 
   const versionLabel = validMagic ? `v${bytes[6]}.${bytes[7]}` : 'Signature inconnue';
   const payload = validMagic ? bytes.slice(8) : bytes;
-  const decoder = new TextDecoder('utf-8', { fatal: false });
 
   return {
     validMagic,
+    archiveType: validMagic ? 'AI23N-BIN' : 'UNKNOWN',
     magicHex,
     versionLabel,
     totalBytes: bytes.length,

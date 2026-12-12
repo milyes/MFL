@@ -1,3 +1,4 @@
+import { aiInnovationSuite } from './suiteAiInnovation';
 import { analyzerSuite } from './suiteAnalyzer';
 import { cibSuite } from './suiteCib';
 import { errorHandlerSuite } from './suiteErrorHandler';
@@ -15,6 +16,7 @@ export const ALL_TEST_SUITES: TestSuiteDefinition[] = [
   securitySuite,
   analyzerSuite,
   generatorSuite,
+  aiInnovationSuite,
   loggerSuite,
   logoSuite,
   cibSuite,

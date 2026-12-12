@@ -1,19 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AiInnovationView } from './components/AiInnovationView';
 import { BatchDeployView } from './components/BatchDeployView';
 import { CibCheckoutView } from './components/CibCheckoutView';
 import { DocsView } from './components/DocsView';
-import { ExportManagerModal } from './components/ExportManagerModal';
+import { ExportManagerModal, type ExportManagerTab } from './components/ExportManagerModal';
 import { ForgeView } from './components/ForgeView';
 import { IdeasAnalyzerView } from './components/IdeasAnalyzerView';
 import { LayoutShell, type NavSection } from './components/LayoutShell';
 import { LeadsLoggerView } from './components/LeadsLoggerView';
 import { LogoStudioView } from './components/LogoStudioView';
+import { StudioEditorView } from './components/StudioEditorView';
 import { TestsRunnerView } from './components/TestsRunnerView';
 import type { BusinessCategory, PersistedBuildMeta } from './mcldz/config';
 import { runForgePipeline, type ForgeOutput } from './mcldz/forge';
 import { buildBinArchive } from './mcldz/generator';
 import { BUSINESS_IDEAS, type BusinessIdea } from './mcldz/ideas';
-import type { LeadRecord, LogEntry } from './mcldz/logger';
+import type { LeadRecord, LogEntry, PaymentMethod } from './mcldz/logger';
 import type { LogoShape } from './mcldz/logo';
 import { runAllSuites } from './tests/runner';
 import type { TestSuiteResult } from './tests/types';
@@ -22,7 +24,9 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('forge');
   const [isDark, setIsDark] = useState(true);
   const [exportManagerOpen, setExportManagerOpen] = useState(false);
-  const [exportInitialTab, setExportInitialTab] = useState<'exec' | 'binary' | 'inspect'>('exec');
+  const [exportInitialTab, setExportInitialTab] = useState<ExportManagerTab>('exec');
+  const [htmlOverride, setHtmlOverride] = useState<string | null>(null);
+  const [studioSeed, setStudioSeed] = useState<{ nonce: number; html: string } | null>(null);
 
   // Forge shared state
   const [brandName, setBrandName] = useState(BUSINESS_IDEAS[8].brandSuggestion);
@@ -111,8 +115,10 @@ export default function App() {
     return `${passed}/${total}`;
   }, [testResults]);
 
+  const activeForgeHtml = htmlOverride ?? currentForgeSnapshot.html;
+
   const handleExportBin = (customHtml?: string) => {
-    const htmlPayload = customHtml ?? currentForgeSnapshot.html;
+    const htmlPayload = customHtml ?? activeForgeHtml;
     const bin = buildBinArchive(htmlPayload);
     const safeBytes = new Uint8Array(bin);
     const blob = new Blob([safeBytes.buffer], { type: 'application/octet-stream' });
@@ -142,6 +148,7 @@ export default function App() {
   };
 
   const handleUseIdea = (idea: BusinessIdea) => {
+    setHtmlOverride(null);
     setBrandName(idea.brandSuggestion);
     setPrompt(idea.pitch);
     setCategoryOverride(idea.category);
@@ -157,7 +164,7 @@ export default function App() {
     category: BusinessCategory;
     projectTitle: string;
     amountDzd: number;
-    paymentMethod: 'CIB' | 'Edahabia' | 'Lead Web';
+    paymentMethod: PaymentMethod;
   }) => {
     const res = await fetch('/api/leads', {
       method: 'POST',
@@ -222,6 +229,10 @@ export default function App() {
         setExportInitialTab('binary');
         setExportManagerOpen(true);
       }}
+      onOpenExportEditor={() => {
+        setExportInitialTab('editor');
+        setExportManagerOpen(true);
+      }}
       testSummaryLabel={testSummaryLabel}
     >
       {activeSection === 'forge' && (
@@ -248,10 +259,54 @@ export default function App() {
             setExportInitialTab('exec');
             setExportManagerOpen(true);
           }}
+          onLaunchPromptPkg={() => {
+            setExportInitialTab('pkg');
+            setExportManagerOpen(true);
+          }}
+          onOpenExportEditor={() => {
+            setExportInitialTab('editor');
+            setExportManagerOpen(true);
+          }}
+          htmlOverride={htmlOverride}
+          onHtmlOverrideChange={setHtmlOverride}
           geminiConfigured={geminiConfigured}
           persistedBuilds={persistedBuilds}
           onPublishBuild={handlePublishBuild}
           onDeleteBuild={handleDeleteBuild}
+        />
+      )}
+
+      {activeSection === 'studio' && (
+        <StudioEditorView
+          brandName={brandName}
+          category={currentForgeSnapshot.effectiveCategory}
+          priceDzd={priceDzd}
+          wilaya={wilaya}
+          promptText={prompt}
+          forgeHtml={activeForgeHtml}
+          externalSeed={studioSeed}
+          onApplyToForge={(html) => setHtmlOverride(html)}
+          onExportBin={(html) => handleExportBin(html)}
+          onPublishBuild={handlePublishBuild}
+        />
+      )}
+
+      {activeSection === 'innovation' && (
+        <AiInnovationView
+          brandName={brandName}
+          category={currentForgeSnapshot.effectiveCategory}
+          priceDzd={priceDzd}
+          wilaya={wilaya}
+          promptText={prompt}
+          forgeHtml={activeForgeHtml}
+          geminiConfigured={geminiConfigured}
+          onApplyToForge={(html) => setHtmlOverride(html)}
+          onSendToStudio={(html) => {
+            setStudioSeed({ nonce: Date.now(), html });
+            setActiveSection('studio');
+          }}
+          onExportBin={(html) => handleExportBin(html)}
+          onPublishBuild={handlePublishBuild}
         />
       )}
 
@@ -324,7 +379,18 @@ export default function App() {
         brandName={brandName}
         category={currentForgeSnapshot.effectiveCategory}
         priceDzd={priceDzd}
-        forgeHtml={currentForgeSnapshot.html}
+        wilaya={wilaya}
+        promptText={prompt}
+        forgeHtml={activeForgeHtml}
+        onApplyForgeHtml={(editedHtml) => setHtmlOverride(editedHtml)}
+        onApplyPromptBuild={(patch) => {
+          setBrandName(patch.brandName);
+          setPrompt(patch.prompt);
+          setCategoryOverride(patch.category);
+          setPriceDzd(patch.priceDzd);
+          setWilaya(patch.wilaya);
+          setHtmlOverride(patch.html);
+        }}
       />
     </LayoutShell>
   );

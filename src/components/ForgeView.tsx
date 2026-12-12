@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Code2,
@@ -6,7 +6,9 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Package,
   Play,
+  RotateCcw,
   Server,
   Sparkles,
   Terminal,
@@ -21,6 +23,7 @@ import {
 import { runForgePipeline, type ForgeOutput } from '../mcldz/forge';
 import { BUSINESS_IDEAS } from '../mcldz/ideas';
 import type { LogoShape } from '../mcldz/logo';
+import { WILAYAS_58 } from '../mcldz/wilayas';
 
 interface ForgeViewProps {
   brandName: string;
@@ -42,6 +45,10 @@ interface ForgeViewProps {
   onForgeComplete: (output: ForgeOutput) => void;
   onExportBin: (html: string) => void;
   onLaunchAi23nExec: () => void;
+  onLaunchPromptPkg: () => void;
+  onOpenExportEditor: () => void;
+  htmlOverride: string | null;
+  onHtmlOverrideChange: (html: string | null) => void;
   geminiConfigured: boolean;
   persistedBuilds: PersistedBuildMeta[];
   onPublishBuild: (html: string) => Promise<PersistedBuildMeta | null>;
@@ -62,6 +69,10 @@ export function ForgeView({
   onForgeComplete,
   onExportBin,
   onLaunchAi23nExec,
+  onLaunchPromptPkg,
+  onOpenExportEditor,
+  htmlOverride,
+  onHtmlOverrideChange,
   geminiConfigured,
   persistedBuilds,
   onPublishBuild,
@@ -76,7 +87,6 @@ export function ForgeView({
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [aiHtmlOverride, setAiHtmlOverride] = useState<string | null>(null);
   const [cliInput, setCliInput] = useState('');
   const [cliHistory, setCliHistory] = useState<string[]>([
     'AI_AUTO.py — Noyau MCL_MILYES Mode Réel prêt. Tapez "help", "ideas", "status" ou "forge <texte>".',
@@ -94,12 +104,20 @@ export function ForgeView({
     });
   }, [brandName, prompt, categoryOverride, priceDzd, wilaya, includeCib, logoShape]);
 
-  const activeHtml = aiHtmlOverride ?? localForge.html;
+  const activeHtml = htmlOverride ?? localForge.html;
+  const [sourceDraft, setSourceDraft] = useState<string>(activeHtml);
+  const [sourceAppliedMsg, setSourceAppliedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSourceDraft(activeHtml);
+  }, [activeHtml]);
+
+  const isSourceDirty = sourceDraft !== activeHtml;
 
   const handleRunForge = async () => {
     setApiError(null);
     if (mode === 'local') {
-      setAiHtmlOverride(null);
+      onHtmlOverrideChange(null);
       const fresh = runForgePipeline({
         brandName,
         prompt,
@@ -136,7 +154,7 @@ export function ForgeView({
       if (!res.ok || !data.html) {
         throw new Error(data.error || 'Échec de génération serveur.');
       }
-      setAiHtmlOverride(data.html);
+      onHtmlOverrideChange(data.html);
       onForgeComplete({ ...localForge, html: data.html });
       setCliHistory((prev) => [
         ...prev,
@@ -152,7 +170,8 @@ export function ForgeView({
   };
 
   const handleDownloadHtml = () => {
-    const blob = new Blob([activeHtml], { type: 'text/html;charset=utf-8' });
+    const payload = activeTab === 'code' ? sourceDraft : activeHtml;
+    const blob = new Blob([payload], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -163,11 +182,78 @@ export function ForgeView({
 
   const handleCopyHtml = async () => {
     try {
-      await navigator.clipboard.writeText(activeHtml);
+      const payload = activeTab === 'code' ? sourceDraft : activeHtml;
+      await navigator.clipboard.writeText(payload);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const handleApplySourceDraft = () => {
+    onHtmlOverrideChange(sourceDraft);
+    setSourceAppliedMsg('Source HTML appliquée à l’aperçu live.');
+    setTimeout(() => setSourceAppliedMsg(null), 2200);
+  };
+
+  const handleRevertSourceDraft = () => {
+    setSourceDraft(activeHtml);
+    setSourceAppliedMsg(null);
+  };
+
+  const handleParamsEditorKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setApiError(null);
+      setPublishNotice(null);
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (!isGenerating) {
+        void handleRunForge();
+      }
+    }
+  };
+
+  const handleSourceEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (isSourceDirty) {
+        handleRevertSourceDraft();
+      } else {
+        e.currentTarget.blur();
+      }
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleApplySourceDraft();
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      handleDownloadHtml();
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const target = e.currentTarget;
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const next = sourceDraft.slice(0, start) + '  ' + sourceDraft.slice(end);
+      setSourceDraft(next);
+      requestAnimationFrame(() => {
+        target.selectionStart = target.selectionEnd = start + 2;
+      });
     }
   };
 
@@ -237,7 +323,7 @@ export function ForgeView({
     if (lower.startsWith('forge ')) {
       const text = raw.slice(6).trim();
       onChangeField({ prompt: text, categoryOverride: undefined });
-      setAiHtmlOverride(null);
+      onHtmlOverrideChange(null);
       setCliHistory((prev) => [
         ...prev,
         `mcldz:~$ ${raw}`,
@@ -256,7 +342,10 @@ export function ForgeView({
     <div className="space-y-6">
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Configuration Column */}
-        <section className="xl:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
+        <section
+          onKeyDown={handleParamsEditorKeyDown}
+          className="xl:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5"
+        >
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -307,7 +396,7 @@ export function ForgeView({
                   type="text"
                   value={brandName}
                   onChange={(e) => {
-                    setAiHtmlOverride(null);
+                    onHtmlOverrideChange(null);
                     onChangeField({ brandName: e.target.value });
                   }}
                   placeholder="Ex: Atlas Craft DZ"
@@ -319,16 +408,22 @@ export function ForgeView({
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Wilaya / Zone
                 </label>
-                <input
-                  type="text"
+                <select
+                  aria-label="Sélectionner la wilaya"
                   value={wilaya}
                   onChange={(e) => {
-                    setAiHtmlOverride(null);
+                    onHtmlOverrideChange(null);
                     onChangeField({ wilaya: e.target.value });
                   }}
-                  placeholder="Alger · 58 Wilayas"
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420]"
-                />
+                >
+                  <option value="Alger · 58 Wilayas">Alger · 58 Wilayas (National)</option>
+                  {WILAYAS_58.map((w) => (
+                    <option key={w.code} value={w.name}>
+                      {w.code} — {w.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -343,7 +438,7 @@ export function ForgeView({
                   onChange={(e) => {
                     const idea = BUSINESS_IDEAS.find((i) => i.id === e.target.value);
                     if (idea) {
-                      setAiHtmlOverride(null);
+                      onHtmlOverrideChange(null);
                       onChangeField({
                         brandName: idea.brandSuggestion,
                         prompt: idea.pitch,
@@ -367,7 +462,7 @@ export function ForgeView({
                 rows={4}
                 value={prompt}
                 onChange={(e) => {
-                  setAiHtmlOverride(null);
+                  onHtmlOverrideChange(null);
                   onChangeField({ prompt: e.target.value, categoryOverride: undefined });
                 }}
                 placeholder="Décrivez votre activité, offre, livraison ou solution SaaS..."
@@ -383,7 +478,7 @@ export function ForgeView({
                 <select
                   value={categoryOverride ?? localForge.effectiveCategory}
                   onChange={(e) => {
-                    setAiHtmlOverride(null);
+                    onHtmlOverrideChange(null);
                     onChangeField({ categoryOverride: e.target.value as BusinessCategory });
                   }}
                   className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420]"
@@ -407,7 +502,7 @@ export function ForgeView({
                   step={100}
                   value={priceDzd}
                   onChange={(e) => {
-                    setAiHtmlOverride(null);
+                    onHtmlOverrideChange(null);
                     onChangeField({ priceDzd: Number(e.target.value) });
                   }}
                   className="w-full px-3 py-2 text-sm font-mono tabular-nums rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420]"
@@ -421,7 +516,7 @@ export function ForgeView({
                 <select
                   value={logoShape}
                   onChange={(e) => {
-                    setAiHtmlOverride(null);
+                    onHtmlOverrideChange(null);
                     onChangeField({ logoShape: e.target.value as LogoShape });
                   }}
                   className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420]"
@@ -440,7 +535,7 @@ export function ForgeView({
                   type="checkbox"
                   checked={includeCib}
                   onChange={(e) => {
-                    setAiHtmlOverride(null);
+                    onHtmlOverrideChange(null);
                     onChangeField({ includeCib: e.target.checked });
                   }}
                   className="rounded border-slate-300 dark:border-slate-700 accent-[#E95420]"
@@ -467,6 +562,7 @@ export function ForgeView({
                 type="button"
                 onClick={handleRunForge}
                 disabled={isGenerating}
+                title="Exécuter la compilation / génération (Ctrl+Entrée)"
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#E95420] hover:bg-[#d24717] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
               >
                 {mode === 'gemini' ? (
@@ -629,11 +725,11 @@ export function ForgeView({
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyHtml}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                 <span>{copied ? 'Copié' : 'Copier'}</span>
@@ -641,15 +737,31 @@ export function ForgeView({
               <button
                 type="button"
                 onClick={handleDownloadHtml}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Télécharger .HTML</span>
               </button>
               <button
                 type="button"
+                onClick={onOpenExportEditor}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Code2 className="h-3.5 w-3.5 text-[#E95420]" />
+                <span>Export Manager Editor</span>
+              </button>
+              <button
+                type="button"
+                onClick={onLaunchPromptPkg}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E95420]/40 bg-[#E95420]/10 hover:bg-[#E95420]/20 text-xs font-semibold text-[#E95420] dark:text-[#FF9C78] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Package className="h-3.5 w-3.5" />
+                <span>AI23N BUILD HTML Exec.pkg /prompt</span>
+              </button>
+              <button
+                type="button"
                 onClick={onLaunchAi23nExec}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E95420] hover:bg-[#d24717] text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E95420] hover:bg-[#d24717] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="h-3.5 w-3.5" />
                 <span>Lancer AI23N Build HTML Exec</span>
@@ -669,10 +781,62 @@ export function ForgeView({
           )}
 
           {activeTab === 'code' && (
-            <div className="h-[620px] overflow-auto bg-slate-950 p-4">
-              <pre className="font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
-                {activeHtml}
-              </pre>
+            <div className="h-[620px] flex flex-col bg-slate-950">
+              <div className="px-4 py-2 border-b border-slate-800 bg-slate-900/90 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-mono tabular-nums text-slate-400">
+                  <span>{sourceDraft.split('\n').length} lignes</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{sourceDraft.length.toLocaleString('fr-FR')} car.</span>
+                  {isSourceDirty && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#FF9C78] font-medium">Modifié</span>
+                    </>
+                  )}
+                  {sourceAppliedMsg && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-400 font-medium">{sourceAppliedMsg}</span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="hidden sm:inline font-mono text-[11px] text-slate-500">
+                    Ctrl+Entrée appliquer · Échap annuler
+                  </span>
+                  {isSourceDirty && (
+                    <button
+                      type="button"
+                      onClick={handleRevertSourceDraft}
+                      title="Annuler les modifications (Échap)"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Annuler</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleApplySourceDraft}
+                    disabled={!isSourceDirty}
+                    title="Appliquer à l’aperçu live (Ctrl+Entrée)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#E95420] hover:bg-[#d24717] disabled:opacity-40 text-white font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>Appliquer</span>
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                value={sourceDraft}
+                onChange={(e) => setSourceDraft(e.target.value)}
+                onKeyDown={handleSourceEditorKeyDown}
+                spellCheck={false}
+                aria-label="Éditeur Source HTML ForgeView"
+                className="flex-1 w-full p-4 bg-slate-950 text-slate-200 font-mono text-xs leading-relaxed resize-none focus:outline-none"
+              />
             </div>
           )}
 

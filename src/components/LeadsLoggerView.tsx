@@ -6,6 +6,9 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -17,7 +20,9 @@ import {
   leadsToCsv,
   type LeadRecord,
   type LogEntry,
+  type PaymentMethod,
 } from '../mcldz/logger';
+import { WILAYAS_58 } from '../mcldz/wilayas';
 
 interface LeadsLoggerViewProps {
   leads: LeadRecord[];
@@ -30,7 +35,7 @@ interface LeadsLoggerViewProps {
     category: BusinessCategory;
     projectTitle: string;
     amountDzd: number;
-    paymentMethod: 'CIB' | 'Edahabia' | 'Lead Web';
+    paymentMethod: PaymentMethod;
   }) => Promise<void>;
   onDeleteLead: (id: string) => Promise<void>;
 }
@@ -43,9 +48,13 @@ interface DailyBucket {
   label: string;
   cibCount: number;
   edahabiaCount: number;
+  smsCount: number;
+  rechargeCount: number;
   leadWebCount: number;
   cibAmount: number;
   edahabiaAmount: number;
+  smsAmount: number;
+  rechargeAmount: number;
   leadWebAmount: number;
 }
 
@@ -54,6 +63,31 @@ interface CustomTooltipPayloadItem {
   value?: number;
   color?: string;
 }
+
+interface PaymentMethodSlice {
+  channel: PaymentMethod;
+  amount: number;
+  count: number;
+  color: string;
+  percentAmount: number;
+  percentCount: number;
+}
+
+interface WilayaDistributionItem {
+  wilaya: string;
+  count: number;
+  amount: number;
+  percentCount: number;
+  percentAmount: number;
+}
+
+const CHANNEL_COLORS: Record<PaymentMethod, string> = {
+  CIB: '#E95420',
+  Edahabia: '#16A34A',
+  'SMS Crédit': '#7C3AED',
+  'Carte Abonnement': '#D97706',
+  'Lead Web': '#2563EB',
+};
 
 function TrendTooltip({
   active,
@@ -97,6 +131,70 @@ function TrendTooltip({
   );
 }
 
+function PieMethodTooltip({
+  active,
+  payload,
+  metric,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload?: PaymentMethodSlice }>;
+  metric: ChartMetric;
+}) {
+  const slice = payload?.[0]?.payload;
+  if (!active || !slice) return null;
+  const pct = metric === 'amount' ? slice.percentAmount : slice.percentCount;
+
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs shadow-lg">
+      <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 mb-1">
+        <span
+          className="w-2 h-2 rounded-full"
+          style={{ backgroundColor: slice.color }}
+        />
+        <span>{slice.channel}</span>
+        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          ({pct.toFixed(1)}%)
+        </span>
+      </div>
+      <div className="space-y-0.5 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+        <div>{slice.count} transaction(s)</div>
+        <div className="font-semibold text-slate-900 dark:text-slate-100">
+          {slice.amount.toLocaleString('fr-FR')} DZD
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WilayaBarTooltip({
+  active,
+  payload,
+  metric,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload?: WilayaDistributionItem }>;
+  metric: ChartMetric;
+}) {
+  const item = payload?.[0]?.payload;
+  if (!active || !item) return null;
+  const pct = metric === 'amount' ? item.percentAmount : item.percentCount;
+
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs shadow-lg">
+      <div className="flex items-center justify-between gap-4 font-semibold text-slate-900 dark:text-slate-100 mb-1">
+        <span>{item.wilaya}</span>
+        <span className="font-mono tabular-nums text-[#E95420]">{pct.toFixed(1)}%</span>
+      </div>
+      <div className="space-y-0.5 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+        <div>{item.count} lead(s)</div>
+        <div className="font-semibold text-slate-900 dark:text-slate-100">
+          {item.amount.toLocaleString('fr-FR')} DZD
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LeadsLoggerView({
   leads,
   logs,
@@ -106,6 +204,7 @@ export function LeadsLoggerView({
 }: LeadsLoggerViewProps) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Toutes' | BusinessCategory>('Toutes');
+  const [wilayaFilter, setWilayaFilter] = useState<string>('Toutes');
   const [periodDays, setPeriodDays] = useState<PeriodDays>(14);
   const [chartMetric, setChartMetric] = useState<ChartMetric>('amount');
   const [showForm, setShowForm] = useState(false);
@@ -116,13 +215,19 @@ export function LeadsLoggerView({
   const [projectTitle, setProjectTitle] = useState('');
   const [category, setCategory] = useState<BusinessCategory>('E-Commerce');
   const [amountDzd, setAmountDzd] = useState(4500);
-  const [paymentMethod, setPaymentMethod] = useState<'CIB' | 'Edahabia' | 'Lead Web'>('Lead Web');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Lead Web');
   const [formError, setFormError] = useState<string | null>(null);
 
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leads.filter((lead) => {
       if (categoryFilter !== 'Toutes' && lead.category !== categoryFilter) {
+        return false;
+      }
+      if (
+        wilayaFilter !== 'Toutes' &&
+        (lead.wilaya || '').trim().toLowerCase() !== wilayaFilter.toLowerCase()
+      ) {
         return false;
       }
       if (!q) return true;
@@ -133,7 +238,7 @@ export function LeadsLoggerView({
         lead.phone.toLowerCase().includes(q)
       );
     });
-  }, [leads, search, categoryFilter]);
+  }, [leads, search, categoryFilter, wilayaFilter]);
 
   const totalVolumeDzd = useMemo(
     () => filteredLeads.reduce((acc, item) => acc + item.amountDzd, 0),
@@ -159,18 +264,26 @@ export function LeadsLoggerView({
         label,
         cibCount: 0,
         edahabiaCount: 0,
+        smsCount: 0,
+        rechargeCount: 0,
         leadWebCount: 0,
         cibAmount: 0,
         edahabiaAmount: 0,
+        smsAmount: 0,
+        rechargeAmount: 0,
         leadWebAmount: 0,
       });
     }
 
     let cibTotalDzd = 0;
     let edahabiaTotalDzd = 0;
+    let smsTotalDzd = 0;
+    let rechargeTotalDzd = 0;
     let leadWebTotalDzd = 0;
     let cibTotalCount = 0;
     let edahabiaTotalCount = 0;
+    let smsTotalCount = 0;
+    let rechargeTotalCount = 0;
     let leadWebTotalCount = 0;
 
     for (const lead of filteredLeads) {
@@ -188,6 +301,16 @@ export function LeadsLoggerView({
         bucket.edahabiaAmount += lead.amountDzd;
         edahabiaTotalCount += 1;
         edahabiaTotalDzd += lead.amountDzd;
+      } else if (lead.paymentMethod === 'SMS Crédit') {
+        bucket.smsCount += 1;
+        bucket.smsAmount += lead.amountDzd;
+        smsTotalCount += 1;
+        smsTotalDzd += lead.amountDzd;
+      } else if (lead.paymentMethod === 'Carte Abonnement') {
+        bucket.rechargeCount += 1;
+        bucket.rechargeAmount += lead.amountDzd;
+        rechargeTotalCount += 1;
+        rechargeTotalDzd += lead.amountDzd;
       } else {
         bucket.leadWebCount += 1;
         bucket.leadWebAmount += lead.amountDzd;
@@ -201,16 +324,122 @@ export function LeadsLoggerView({
       channelSummary: [
         { channel: 'CIB', amount: cibTotalDzd, count: cibTotalCount },
         { channel: 'Edahabia', amount: edahabiaTotalDzd, count: edahabiaTotalCount },
+        { channel: 'SMS Crédit', amount: smsTotalDzd, count: smsTotalCount },
+        { channel: 'Recharge', amount: rechargeTotalDzd, count: rechargeTotalCount },
         { channel: 'Lead Web', amount: leadWebTotalDzd, count: leadWebTotalCount },
       ],
       periodTotals: {
-        totalCount: cibTotalCount + edahabiaTotalCount + leadWebTotalCount,
-        totalDzd: cibTotalDzd + edahabiaTotalDzd + leadWebTotalDzd,
-        cibEdahabiaDzd: cibTotalDzd + edahabiaTotalDzd,
-        cibEdahabiaCount: cibTotalCount + edahabiaTotalCount,
+        totalCount:
+          cibTotalCount +
+          edahabiaTotalCount +
+          smsTotalCount +
+          rechargeTotalCount +
+          leadWebTotalCount,
+        totalDzd:
+          cibTotalDzd +
+          edahabiaTotalDzd +
+          smsTotalDzd +
+          rechargeTotalDzd +
+          leadWebTotalDzd,
+        cibEdahabiaDzd:
+          cibTotalDzd + edahabiaTotalDzd + smsTotalDzd + rechargeTotalDzd,
+        cibEdahabiaCount:
+          cibTotalCount + edahabiaTotalCount + smsTotalCount + rechargeTotalCount,
       },
     };
   }, [filteredLeads, periodDays]);
+
+  const paymentMethodDistribution = useMemo<PaymentMethodSlice[]>(() => {
+    const totals: Record<PaymentMethod, { amount: number; count: number }> = {
+      CIB: { amount: 0, count: 0 },
+      Edahabia: { amount: 0, count: 0 },
+      'SMS Crédit': { amount: 0, count: 0 },
+      'Carte Abonnement': { amount: 0, count: 0 },
+      'Lead Web': { amount: 0, count: 0 },
+    };
+
+    for (const lead of filteredLeads) {
+      const target = totals[lead.paymentMethod] ?? totals['Lead Web'];
+      target.count += 1;
+      target.amount += lead.amountDzd;
+    }
+
+    const totalCount =
+      totals.CIB.count +
+      totals.Edahabia.count +
+      totals['SMS Crédit'].count +
+      totals['Carte Abonnement'].count +
+      totals['Lead Web'].count;
+    const totalAmount =
+      totals.CIB.amount +
+      totals.Edahabia.amount +
+      totals['SMS Crédit'].amount +
+      totals['Carte Abonnement'].amount +
+      totals['Lead Web'].amount;
+
+    const channels: PaymentMethod[] = [
+      'CIB',
+      'Edahabia',
+      'SMS Crédit',
+      'Carte Abonnement',
+      'Lead Web',
+    ];
+
+    return channels.map((channel) => ({
+      channel,
+      amount: totals[channel].amount,
+      count: totals[channel].count,
+      color: CHANNEL_COLORS[channel],
+      percentAmount:
+        totalAmount > 0 ? (totals[channel].amount / totalAmount) * 100 : 0,
+      percentCount:
+        totalCount > 0 ? (totals[channel].count / totalCount) * 100 : 0,
+    }));
+  }, [filteredLeads]);
+
+  const pieSlices = useMemo(
+    () =>
+      paymentMethodDistribution.filter((item) =>
+        chartMetric === 'amount' ? item.amount > 0 : item.count > 0,
+      ),
+    [paymentMethodDistribution, chartMetric],
+  );
+
+  const wilayaDistribution = useMemo<WilayaDistributionItem[]>(() => {
+    const map = new Map<string, { wilaya: string; count: number; amount: number }>();
+    let totalCount = 0;
+    let totalAmount = 0;
+
+    for (const lead of filteredLeads) {
+      const raw = (lead.wilaya || 'Alger').trim() || 'Alger';
+      const normalizedKey = raw.toLowerCase();
+      const existing = map.get(normalizedKey);
+      if (existing) {
+        existing.count += 1;
+        existing.amount += lead.amountDzd;
+      } else {
+        map.set(normalizedKey, {
+          wilaya: raw,
+          count: 1,
+          amount: lead.amountDzd,
+        });
+      }
+      totalCount += 1;
+      totalAmount += lead.amountDzd;
+    }
+
+    return Array.from(map.values())
+      .map((entry) => ({
+        ...entry,
+        percentCount: totalCount > 0 ? (entry.count / totalCount) * 100 : 0,
+        percentAmount: totalAmount > 0 ? (entry.amount / totalAmount) * 100 : 0,
+      }))
+      .sort((a, b) =>
+        chartMetric === 'amount'
+          ? b.amount - a.amount || b.count - a.count
+          : b.count - a.count || b.amount - a.amount,
+      );
+  }, [filteredLeads, chartMetric]);
 
   const handleExportJson = () => {
     const json = formatLogsJson(leads, logs);
@@ -368,10 +597,10 @@ export function LeadsLoggerView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Daily Trend AreaChart */}
           <div className="lg:col-span-8 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Évolution journalière par canal</span>
               <span className="font-mono">
-                CIB (#E95420) · Edahabia (#16A34A) · Lead Web (#2563EB)
+                CIB · Edahabia · SMS Crédit · Carte Abonnement · Lead Web
               </span>
             </div>
             <div className="h-64 w-full">
@@ -388,6 +617,14 @@ export function LeadsLoggerView({
                     <linearGradient id="gradEdahabia" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#16A34A" stopOpacity={0.28} />
                       <stop offset="95%" stopColor="#16A34A" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="gradSms" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#7C3AED" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#7C3AED" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="gradRecharge" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#D97706" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#D97706" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="gradLeadWeb" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#2563EB" stopOpacity={0.25} />
@@ -436,6 +673,24 @@ export function LeadsLoggerView({
                     strokeWidth={2}
                     fillOpacity={1}
                     fill="url(#gradEdahabia)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={chartMetric === 'amount' ? 'smsAmount' : 'smsCount'}
+                    name="SMS Crédit"
+                    stroke="#7C3AED"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#gradSms)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={chartMetric === 'amount' ? 'rechargeAmount' : 'rechargeCount'}
+                    name="Carte Abonnement"
+                    stroke="#D97706"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#gradRecharge)"
                   />
                   <Area
                     type="monotone"
@@ -498,12 +753,209 @@ export function LeadsLoggerView({
             </div>
           </div>
         </div>
+
+        {/* Stored Leads Payment Method Distribution PieChart */}
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              Répartition des méthodes de paiement (leads stockés)
+            </span>
+            <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              {filteredLeads.length} lead(s) · {totalVolumeDzd.toLocaleString('fr-FR')} DZD
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-5 h-64 w-full">
+              {pieSlices.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+                  Aucune donnée de paiement pour ce filtre.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={pieSlices}
+                      dataKey={chartMetric === 'amount' ? 'amount' : 'count'}
+                      nameKey="channel"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={56}
+                      outerRadius={88}
+                      paddingAngle={2}
+                      stroke="none"
+                    >
+                      {pieSlices.map((entry) => (
+                        <Cell key={entry.channel} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<PieMethodTooltip metric={chartMetric} />} />
+                  </PieChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            <div className="lg:col-span-7 divide-y divide-slate-100 dark:divide-slate-800">
+              {paymentMethodDistribution.map((slice) => {
+                const pct =
+                  chartMetric === 'amount' ? slice.percentAmount : slice.percentCount;
+                return (
+                  <div key={slice.channel} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-4 text-xs">
+                      <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-200">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: slice.color }}
+                        />
+                        <span>{slice.channel}</span>
+                      </div>
+                      <div className="flex items-center gap-4 font-mono tabular-nums">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {slice.count} tx
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {slice.amount.toLocaleString('fr-FR')} DZD
+                        </span>
+                        <span className="w-12 text-right font-semibold text-slate-700 dark:text-slate-300">
+                          {pct.toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, pct))}%`,
+                          backgroundColor: slice.color,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Geographic Leads Distribution by Wilaya BarChart */}
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              Répartition géographique des leads par wilaya
+            </span>
+            <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              {wilayaDistribution.length} wilaya(s)
+              {wilayaDistribution[0]
+                ? ` · Top : ${wilayaDistribution[0].wilaya} (${wilayaDistribution[0].count} lead${wilayaDistribution[0].count > 1 ? 's' : ''})`
+                : ''}
+            </span>
+          </div>
+
+          {wilayaDistribution.length === 0 ? (
+            <div className="h-44 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+              Aucune donnée géographique disponible pour ce filtre.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={wilayaDistribution}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="rgba(148, 163, 184, 0.18)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="wilaya"
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      axisLine={false}
+                      tickLine={false}
+                      interval={0}
+                      tickFormatter={(val: string) =>
+                        val.length > 11 ? `${val.slice(0, 10)}…` : val
+                      }
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={48}
+                      allowDecimals={false}
+                      tickFormatter={(v) =>
+                        chartMetric === 'amount'
+                          ? v >= 1000
+                            ? `${Math.round(v / 1000)}k`
+                            : String(v)
+                          : String(v)
+                      }
+                    />
+                    <Tooltip content={<WilayaBarTooltip metric={chartMetric} />} />
+                    <Bar
+                      dataKey={chartMetric === 'amount' ? 'amount' : 'count'}
+                      name={chartMetric === 'amount' ? 'Montant DZD' : 'Leads'}
+                      radius={[6, 6, 0, 0]}
+                    >
+                      {wilayaDistribution.map((entry, idx) => (
+                        <Cell
+                          key={entry.wilaya}
+                          fill={idx === 0 ? '#E95420' : '#0284C7'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="lg:col-span-5 divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto pr-1">
+                {wilayaDistribution.map((item, idx) => {
+                  const pct =
+                    chartMetric === 'amount' ? item.percentAmount : item.percentCount;
+                  return (
+                    <div
+                      key={item.wilaya}
+                      className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`font-mono text-[11px] tabular-nums w-5 shrink-0 ${
+                            idx === 0
+                              ? 'text-[#E95420] font-bold'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                          {item.wilaya}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 font-mono tabular-nums shrink-0">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {item.count} lead{item.count > 1 ? 's' : ''}
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {item.amount.toLocaleString('fr-FR')} DZD
+                        </span>
+                        <span className="w-11 text-right text-slate-600 dark:text-slate-300">
+                          {pct.toFixed(0)}%
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {showForm && (
         <form
           onSubmit={handleCreateLead}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
         >
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -528,6 +980,23 @@ export function LeadsLoggerView({
               placeholder="0550 11 22 33"
               className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
             />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Wilaya (58)
+            </label>
+            <select
+              aria-label="Wilaya du lead"
+              value={wilaya}
+              onChange={(e) => setWilaya(e.target.value)}
+              className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            >
+              {WILAYAS_58.map((w) => (
+                <option key={w.code} value={w.name}>
+                  {w.code} — {w.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -563,14 +1032,14 @@ export function LeadsLoggerView({
             </label>
             <select
               value={paymentMethod}
-              onChange={(e) =>
-                setPaymentMethod(e.target.value as 'CIB' | 'Edahabia' | 'Lead Web')
-              }
+              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
               className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
             >
               <option value="Lead Web">Lead Web</option>
               <option value="CIB">CIB</option>
               <option value="Edahabia">Edahabia</option>
+              <option value="SMS Crédit">SMS Crédit</option>
+              <option value="Carte Abonnement">Carte Abonnement</option>
             </select>
           </div>
           <div>
@@ -592,15 +1061,15 @@ export function LeadsLoggerView({
             Enregistrer
           </button>
           {formError && (
-            <div className="sm:col-span-2 lg:col-span-7 text-xs text-red-600 dark:text-red-400">
+            <div className="sm:col-span-2 lg:col-span-4 text-xs text-red-600 dark:text-red-400">
               {formError}
             </div>
           )}
         </form>
       )}
 
-      {/* Search & Category Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Search, Wilaya & Category Filter */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit">
           {(['Toutes', ...MCLDZ_CONFIG.categories] as const).map((cat) => (
             <button
@@ -618,15 +1087,31 @@ export function LeadsLoggerView({
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un client..."
-            className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <select
+            aria-label="Filtrer par wilaya"
+            value={wilayaFilter}
+            onChange={(e) => setWilayaFilter(e.target.value)}
+            className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 cursor-pointer"
+          >
+            <option value="Toutes">Toutes les wilayas (58)</option>
+            {WILAYAS_58.map((w) => (
+              <option key={w.code} value={w.name}>
+                {w.code} — {w.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative w-full sm:w-56">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher un client..."
+              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+            />
+          </div>
         </div>
       </div>
 

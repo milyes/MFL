@@ -3,6 +3,7 @@ import { ArrowRight, Search } from 'lucide-react';
 import { detectCategory } from '../mcldz/analyzer';
 import { MCLDZ_CONFIG, type BusinessCategory } from '../mcldz/config';
 import { BUSINESS_IDEAS, type BusinessIdea } from '../mcldz/ideas';
+import { WILAYAS_58 } from '../mcldz/wilayas';
 
 interface IdeasAnalyzerViewProps {
   onUseIdea: (idea: BusinessIdea) => void;
@@ -10,6 +11,7 @@ interface IdeasAnalyzerViewProps {
 
 export function IdeasAnalyzerView({ onUseIdea }: IdeasAnalyzerViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<'Toutes' | BusinessCategory>('Toutes');
+  const [selectedWilaya, setSelectedWilaya] = useState<string>('Toutes');
   const [searchQuery, setSearchQuery] = useState('');
   const [analyzerInput, setAnalyzerInput] = useState(
     'Plateforme SaaS de facturation algérienne avec suivi des paiements CIB, API transporteurs et tableau de bord trésorerie.',
@@ -23,6 +25,12 @@ export function IdeasAnalyzerView({ onUseIdea }: IdeasAnalyzerViewProps) {
       if (selectedCategory !== 'Toutes' && idea.category !== selectedCategory) {
         return false;
       }
+      if (
+        selectedWilaya !== 'Toutes' &&
+        idea.wilaya.toLowerCase() !== selectedWilaya.toLowerCase()
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         idea.title.toLowerCase().includes(q) ||
@@ -31,7 +39,7 @@ export function IdeasAnalyzerView({ onUseIdea }: IdeasAnalyzerViewProps) {
         idea.wilaya.toLowerCase().includes(q)
       );
     });
-  }, [selectedCategory, searchQuery]);
+  }, [selectedCategory, selectedWilaya, searchQuery]);
 
   return (
     <div className="space-y-8">
@@ -123,15 +131,31 @@ export function IdeasAnalyzerView({ onUseIdea }: IdeasAnalyzerViewProps) {
             </p>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrer par mot-clé, wilaya..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420]"
-            />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <select
+              aria-label="Filtrer par wilaya"
+              value={selectedWilaya}
+              onChange={(e) => setSelectedWilaya(e.target.value)}
+              className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420] cursor-pointer"
+            >
+              <option value="Toutes">Toutes les wilayas (58)</option>
+              {WILAYAS_58.map((w) => (
+                <option key={w.code} value={w.name}>
+                  {w.code} — {w.name}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filtrer par mot-clé, wilaya..."
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#E95420]"
+              />
+            </div>
           </div>
         </div>
 
@@ -162,6 +186,7 @@ export function IdeasAnalyzerView({ onUseIdea }: IdeasAnalyzerViewProps) {
               type="button"
               onClick={() => {
                 setSelectedCategory('Toutes');
+                setSelectedWilaya('Toutes');
                 setSearchQuery('');
               }}
               className="text-xs font-semibold text-[#E95420] hover:underline cursor-pointer"

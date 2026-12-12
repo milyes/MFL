@@ -1,6 +1,13 @@
 import type { BusinessCategory } from './config';
 import { sanitize, validatePhone } from './security';
 
+export type PaymentMethod =
+  | 'CIB'
+  | 'Edahabia'
+  | 'SMS Crédit'
+  | 'Carte Abonnement'
+  | 'Lead Web';
+
 export interface LeadRecord {
   id: string;
   createdAt: string;
@@ -11,7 +18,7 @@ export interface LeadRecord {
   category: BusinessCategory;
   projectTitle: string;
   amountDzd: number;
-  paymentMethod: 'CIB' | 'Edahabia' | 'Lead Web';
+  paymentMethod: PaymentMethod;
   status: 'Validé' | 'En attente';
 }
 
@@ -30,7 +37,7 @@ export function createLead(input: {
   category: BusinessCategory;
   projectTitle: string;
   amountDzd: number;
-  paymentMethod: 'CIB' | 'Edahabia' | 'Lead Web';
+  paymentMethod: PaymentMethod;
   status?: 'Validé' | 'En attente';
   createdAt?: string;
 }): LeadRecord {
