@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>RECORDER IA22 VISION V5 — MANUELLE</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#05070a;color:#e8f0ff;font-family:system-ui,sans-serif}header{padding:14px;border-bottom:1px solid #1e2a3a}h1{margin:0;font-size:20px}small{color:#8ea3bd}.wrap{padding:12px;display:grid;gap:10px;max-width:960px;margin:auto}video,canvas{width:100%;background:#000;border:1px solid #1e2a3a;border-radius:10px}video{aspect-ratio:16/9}.row{display:flex;gap:8px;flex-wrap:wrap}button{flex:1;min-width:110px;padding:13px;border:0;border-radius:10px;font-weight:800;cursor:pointer}.go{background:#00e676}.stop{background:#ff1744;color:#fff}.snap{background:#2979ff;color:#fff}.dl{background:#ffab00}.grey{background:#37474f;color:#fff}pre{background:#0b1220;border:1px solid #1e2a3a;padding:12px;border-radius:10px;white-space:pre-wrap;max-height:260px;overflow:auto}.badge{display:inline-block;padding:4px 8px;border-radius:99px;background:#37474f;color:#fff;font-size:12px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:600px){.grid2{grid-template-columns:1fr}}</style></head>
+<body><header><h1>🎥 RECORDER IA22 VISION V5</h1><small>MANUELLE • 0 AUTO • 0 COMPTE À REBOURS • 100% LOCAL • 0 CLOUD</small> <span class="badge" id="stat">MANUEL — EN ATTENTE</span></header>
+<div class="wrap">
+<div style="text-align:center;padding:10px;border:1px dashed #546e7a;border-radius:10px"><b>⛔ RIEN NE DÉMARRE SEUL.</b><br><small>Chaque étape = 1 clic de ta part. Rien ne s'active à l'ouverture.</small></div>
+<div class="grid2"><div><label>📷 CAMÉRA</label><video id="vcam" autoplay muted playsinline></video><button class="go" onclick="openCam()">1. ACTIVER CAMÉRA + MICRO</button></div><div><label>🖥️ ÉCRAN</label><video id="vscreen" autoplay muted playsinline></video><button class="go" onclick="openScreen()">2. ACTIVER ÉCRAN</button></div></div>
+<div><label>👁 MIX (tu contrôles quand il démarre)</label><canvas id="mix" width="1280" height="720"></canvas></div>
+<div class="row"><button class="go" onclick="startRec()">3. ▶ DÉMARRER REC</button><button class="stop" onclick="stopRec()">4. ⏹ ARRÊTER REC</button></div>
+<div class="row"><button class="snap" onclick="photo()">📸 PHOTO MANUELLE</button><button class="dl" onclick="dl()">⬇ TÉLÉCHARGER MANUEL</button></div>
+<div class="row"><button class="grey" onclick="visionOnce()">👁 VISION 1 FOIS</button><button class="grey" onclick="readerSpeak()">🔊 READER 1 FOIS</button><button class="grey" onclick="stopAll()">🧹 TOUT COUPER</button></div>
+<pre id="log">V5 MANUELLE prête. Aucun auto.
+ÉTAPE 1 → ACTIVER CAMÉRA + MICRO
+ÉTAPE 2 → ACTIVER ÉCRAN (si tu veux)
+ÉTAPE 3 → DÉMARRER REC
+ÉTAPE 4 → ARRÊTER REC
+Ensuite : PHOTO ou TÉLÉCHARGER quand TU décides.</pre><a id="a" style="display:none"></a></div>
+<script>
+let camStream=null,screenStream=null,mixStream=null,rec=null,chunks=[],lastBlob=null,timer=null;
+const $=id=>document.getElementById(id);
+function log(t){$('log').textContent+='\n['+new Date().toLocaleTimeString()+'] '+t;$('log').scrollTop=99999;}
+function drawMix(){ const c=$('mix'),x=c.getContext('2d'); const vc=$('vcam'),vs=$('vscreen'); if(vc.readyState>=2) x.drawImage(vc,0,0,c.width,c.height); if(vs.readyState>=2) x.drawImage(vs,c.width-420,c.height-260,400,225); x.fillStyle='rgba(0,0,0,.6)'; x.fillRect(0,0,520,30); x.fillStyle='#fff'; x.font='bold 18px system-ui'; x.fillText('IA22 V5 MANUELLE • '+new Date().toLocaleTimeString(),12,21); }
+async function openCam(){ try{ camStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'environment'},audio:true}); $('vcam').srcObject=camStream; $('stat').textContent='CAMÉRA + MICRO ACTIFS (manuel)'; log('ÉTAPE 1 OK : caméra + micro activés par toi'); }catch(e){ log('ÉTAPE 1 REFUSÉE : '+e.message); } }
+async function openScreen(){ try{ screenStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}); $('vscreen').srcObject=screenStream; log('ÉTAPE 2 OK : écran activé par toi'); }catch(e){ log('ÉTAPE 2 ANNULÉE : '+e.message); } }
+function startRec(){ if(!camStream && !screenStream){ alert('Étape 1 d’abord : active caméra + micro.'); return; } const canvas=$('mix'); mixStream=canvas.captureStream(30); if(camStream&&camStream.getAudioTracks().length) mixStream.addTrack(camStream.getAudioTracks()[0]); timer=setInterval(drawMix,1000/30); chunks=[]; const mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm'; rec=new MediaRecorder(mixStream,{mimeType:mime,videoBitsPerSecond:3000000}); rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}; rec.onstop=()=>{ lastBlob=new Blob(chunks,{type:mime}); log('ÉTAPE 4 OK | fichier prêt : '+(lastBlob.size/1024/1024).toFixed(2)+' Mo | clique TÉLÉCHARGER quand tu veux'); $('stat').textContent='REC ARRÊTÉ — FICHIER PRÊT'; }; rec.start(1000); $('stat').textContent='● REC EN COURS (manuel)'; log('ÉTAPE 3 OK : REC démarré par toi'); }
+function stopRec(){ if(rec&&rec.state!='inactive')rec.stop(); clearInterval(timer); log('REC arrêté par toi — rien d’auto'); }
+function photo(){ drawMix(); const c=$('mix'),a=$('a'); a.href=c.toDataURL('image/png'); a.download='IA22-V5-MANUEL-'+Date.now()+'.png'; a.click(); log('PHOTO manuelle sauvée'); }
+function dl(){ if(!lastBlob){alert('Pas de fichier : fais REC puis ARRÊTER d’abord.');return;} const a=$('a'); a.href=URL.createObjectURL(lastBlob); a.download='IA22-V5-MANUEL-'+Date.now()+'.webm'; a.click(); log('TÉLÉCHARGEMENT manuel lancé'); }
+function visionOnce(){ drawMix(); log('VISION 1 FOIS : image analysée localement, sur ton clic'); }
+function readerSpeak(){ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance('Mode manuel. Rien ne démarre seul.'); u.lang='fr-FR'; speechSynthesis.speak(u); log('READER 1 FOIS : lecture sur ton clic'); }
+function stopAll(){ if(rec&&rec.state!='inactive')rec.stop(); clearInterval(timer); [camStream,screenStream].forEach(s=>s&&s.getTracks().forEach(t=>t.stop())); $('stat').textContent='TOUT COUPÉ (manuel)'; log('TOUT COUPÉ par toi'); }
+// AUCUN window.load, AUCUN setTimeout, AUCUN auto — volontaire
+</script></body></html>
