@@ -5,16 +5,26 @@ import {
   Code2,
   Download,
   FileArchive,
+  HardDrive,
   Package,
   Play,
+  Rocket,
   RotateCcw,
   ShieldAlert,
   Terminal,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import { detectCategory } from '../mcldz/analyzer';
 import { MCLDZ_CONFIG, type BusinessCategory } from '../mcldz/config';
+import {
+  applyExportPresetToHtml,
+  EXPORT_PRESET_LIST,
+  EXPORT_PRESETS,
+  getExportFilenames,
+  type ExportPresetId,
+} from '../mcldz/exportPresets';
 import {
   buildAi23nExecHtml,
   buildBinArchive,
@@ -101,13 +111,17 @@ export function ExportManagerModal({
   onApplyPromptBuild,
 }: ExportManagerModalProps) {
   const [tab, setTab] = useState<ExportManagerTab>(initialTab);
+  const [exportPreset, setExportPreset] = useState<ExportPresetId>('production');
   const [buildNonce, setBuildNonce] = useState(0);
   const [sha256Hex, setSha256Hex] = useState<string>('Calcul...');
   const [lastActionMsg, setLastActionMsg] = useState<string | null>(null);
   const [inspectedBin, setInspectedBin] = useState<BinInspectionResult | null>(null);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [editorTarget, setEditorTarget] = useState<'forge' | 'exec'>('forge');
-  const [editorCode, setEditorCode] = useState<string>(forgeHtml);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorCode, setEditorCode] = useState<string>(() =>
+    applyExportPresetToHtml(forgeHtml, 'production', { brandName, category }),
+  );
   const [pkgPromptInput, setPkgPromptInput] = useState<string>(promptText);
   const [pkgBrandInput, setPkgBrandInput] = useState<string>(brandName);
   const [pkgPreviewTarget, setPkgPreviewTarget] = useState<'exec' | 'forge'>('exec');
@@ -115,6 +129,18 @@ export function ExportManagerModal({
   const [compiledPkg, setCompiledPkg] = useState<CompiledPkgState | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+
+  const activePresetConfig = EXPORT_PRESETS[exportPreset];
+  const slug = (brandName || 'mcldz').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const exportFilenames = useMemo(
+    () => getExportFilenames(slug, exportPreset),
+    [slug, exportPreset],
+  );
+
+  const configuredForgeHtml = useMemo(
+    () => applyExportPresetToHtml(forgeHtml, exportPreset, { brandName, category }),
+    [forgeHtml, exportPreset, brandName, category],
+  );
 
   const execHtml = useMemo(
     () =>
@@ -125,8 +151,9 @@ export function ExportManagerModal({
         activeCategory: category,
         activePriceDzd: priceDzd,
         promptText,
+        exportPreset,
       }),
-    [brandName, category, priceDzd, promptText, buildNonce],
+    [brandName, category, priceDzd, promptText, exportPreset, buildNonce],
   );
 
   useEffect(() => {
@@ -134,14 +161,15 @@ export function ExportManagerModal({
       setTab(initialTab);
       setLastActionMsg(null);
       setEditorTarget('forge');
-      setEditorCode(forgeHtml);
+      setEditorDirty(false);
+      setEditorCode(configuredForgeHtml);
       setPkgPromptInput(promptText);
       setPkgBrandInput(brandName);
       requestAnimationFrame(() => {
         dialogRef.current?.focus({ preventScroll: true });
       });
     }
-  }, [isOpen, initialTab, forgeHtml, promptText, brandName]);
+  }, [isOpen, initialTab, configuredForgeHtml, promptText, brandName]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -153,7 +181,7 @@ export function ExportManagerModal({
   }, [isOpen]);
 
   const runtimeBin = useMemo(() => buildBinArchive(execHtml), [execHtml]);
-  const forgeBin = useMemo(() => buildBinArchive(forgeHtml), [forgeHtml]);
+  const forgeBin = useMemo(() => buildBinArchive(configuredForgeHtml), [configuredForgeHtml]);
   const editorBin = useMemo(() => buildBinArchive(editorCode), [editorCode]);
   const editorLineCount = useMemo(() => editorCode.split('\n').length, [editorCode]);
 
@@ -185,33 +213,58 @@ export function ExportManagerModal({
 
   if (!isOpen) return null;
 
-  const slug = (brandName || 'mcldz').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const handleSwitchExportPreset = (nextPresetId: ExportPresetId) => {
+    if (nextPresetId === exportPreset) return;
+    setExportPreset(nextPresetId);
+    setBuildNonce((n) => n + 1);
+    const nextConfig = EXPORT_PRESETS[nextPresetId];
+    if (!editorDirty) {
+      const nextSource =
+        editorTarget === 'forge'
+          ? applyExportPresetToHtml(forgeHtml, nextPresetId, { brandName, category })
+          : buildAi23nExecHtml({
+              appName: 'Ubuntu Intelligence · MCL_MILYES',
+              version: MCLDZ_CONFIG.runtimeTag,
+              activeBrand: brandName,
+              activeCategory: category,
+              activePriceDzd: priceDzd,
+              promptText,
+              exportPreset: nextPresetId,
+            });
+      setEditorCode(nextSource);
+    }
+    setLastActionMsg(
+      `Configuration d’export basculée vers ${nextConfig.label} (${nextConfig.environmentTag}) — ${nextConfig.subtitle}`,
+    );
+  };
 
   const handleLaunchBuildExec = () => {
     setBuildNonce((n) => n + 1);
     setTab('exec');
     setLastActionMsg(
-      `Runtime AI23N Build HTML Exec compilé (${execHtml.length.toLocaleString('fr-FR')} octets) et démarré dans le bac à sable.`,
+      `Runtime AI23N Exec [${activePresetConfig.environmentTag}] compilé (${execHtml.length.toLocaleString('fr-FR')} octets) et démarré dans le bac à sable.`,
     );
   };
 
   const handleExportRuntimeBin = () => {
-    downloadBytes(runtimeBin, 'ai23n-runtime.bin', 'application/octet-stream');
+    downloadBytes(runtimeBin, exportFilenames.runtimeBin, 'application/octet-stream');
     setLastActionMsg(
-      `Archive binaire ai23n-runtime.bin exportée (${runtimeBin.length.toLocaleString('fr-FR')} octets).`,
+      `Archive binaire ${exportFilenames.runtimeBin} (${activePresetConfig.label}) exportée (${runtimeBin.length.toLocaleString('fr-FR')} octets).`,
     );
   };
 
   const handleExportForgeBin = () => {
-    downloadBytes(forgeBin, `ai23n-${slug}.bin`, 'application/octet-stream');
+    downloadBytes(forgeBin, exportFilenames.forgeBin, 'application/octet-stream');
     setLastActionMsg(
-      `Archive binaire ai23n-${slug}.bin exportée (${forgeBin.length.toLocaleString('fr-FR')} octets).`,
+      `Archive binaire ${exportFilenames.forgeBin} (${activePresetConfig.label}) exportée (${forgeBin.length.toLocaleString('fr-FR')} octets).`,
     );
   };
 
   const handleDownloadExecHtml = () => {
-    downloadText(execHtml, 'index.html', 'text/html;charset=utf-8');
-    setLastActionMsg('Fichier autonome index.html (AI23N Exec) téléchargé.');
+    downloadText(execHtml, exportFilenames.execHtml, 'text/html;charset=utf-8');
+    setLastActionMsg(
+      `Fichier autonome ${exportFilenames.execHtml} (${activePresetConfig.label}) téléchargé.`,
+    );
   };
 
   const handleInspectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -233,32 +286,35 @@ export function ExportManagerModal({
 
   const handleSwitchEditorTarget = (target: 'forge' | 'exec') => {
     setEditorTarget(target);
-    setEditorCode(target === 'forge' ? forgeHtml : execHtml);
+    setEditorDirty(false);
+    setEditorCode(target === 'forge' ? configuredForgeHtml : execHtml);
     setLastActionMsg(null);
   };
 
   const handleResetEditor = () => {
-    setEditorCode(editorTarget === 'forge' ? forgeHtml : execHtml);
-    setLastActionMsg('Source réinitialisée depuis le build actif.');
+    setEditorDirty(false);
+    setEditorCode(editorTarget === 'forge' ? configuredForgeHtml : execHtml);
+    setLastActionMsg(`Source réinitialisée depuis le build ${activePresetConfig.label} actif.`);
   };
 
   const handleApplyEditorToForge = () => {
     if (editorTarget !== 'forge' || !onApplyForgeHtml) return;
     onApplyForgeHtml(editorCode);
+    setEditorDirty(false);
     setLastActionMsg('Modifications appliquées à la Forge Principale.');
   };
 
   const handleExportEditorHtml = () => {
-    const filename = editorTarget === 'exec' ? 'ai23n-exec-edited.html' : `${slug}-edited.html`;
+    const filename = exportFilenames.editorHtml(editorTarget);
     downloadText(editorCode, filename, 'text/html;charset=utf-8');
-    setLastActionMsg(`Source HTML exportée vers ${filename}.`);
+    setLastActionMsg(`Source HTML (${activePresetConfig.label}) exportée vers ${filename}.`);
   };
 
   const handleExportEditorBin = () => {
-    const filename = editorTarget === 'exec' ? 'ai23n-runtime-edited.bin' : `ai23n-${slug}-edited.bin`;
+    const filename = exportFilenames.editorBin(editorTarget);
     downloadBytes(editorBin, filename, 'application/octet-stream');
     setLastActionMsg(
-      `Archive binaire ${filename} exportée (${editorBin.length.toLocaleString('fr-FR')} octets).`,
+      `Archive binaire ${filename} (${activePresetConfig.label}) exportée (${editorBin.length.toLocaleString('fr-FR')} octets).`,
     );
   };
 
@@ -278,6 +334,7 @@ export function ExportManagerModal({
           brandName: cleanBrand,
           wilaya,
           priceDzd,
+          exportPreset,
         }),
       });
       if (!res.ok) throw new Error('Route /prompt indisponible');
@@ -303,11 +360,11 @@ export function ExportManagerModal({
         downloadBytes(bytes, data.pkgFilename, 'application/octet-stream');
       }
       setLastActionMsg(
-        `Package /prompt compilé : ${data.pkgFilename} (${bytes.length.toLocaleString('fr-FR')} octets · ${data.manifest.category}).`,
+        `Package /prompt [${activePresetConfig.environmentTag}] compilé : ${data.pkgFilename} (${bytes.length.toLocaleString('fr-FR')} octets · ${data.manifest.category}).`,
       );
     } catch {
       const analysis = detectCategory(cleanPrompt);
-      const localForge = generateTemplateHtml({
+      const rawLocalForge = generateTemplateHtml({
         brandName: cleanBrand,
         headline: cleanBrand,
         description: cleanPrompt,
@@ -316,6 +373,10 @@ export function ExportManagerModal({
         wilaya,
         includeCib: true,
       });
+      const localForge = applyExportPresetToHtml(rawLocalForge, exportPreset, {
+        brandName: cleanBrand,
+        category: analysis.category,
+      });
       const localExec = buildAi23nExecHtml({
         appName: 'Ubuntu Intelligence · MCL_MILYES',
         version: MCLDZ_CONFIG.runtimeTag,
@@ -323,6 +384,7 @@ export function ExportManagerModal({
         activeCategory: analysis.category,
         activePriceDzd: priceDzd || analysis.recommendedPriceDzd,
         promptText: cleanPrompt,
+        exportPreset,
       });
       const built = buildPkgArchive({
         brandName: cleanBrand,
@@ -333,8 +395,12 @@ export function ExportManagerModal({
         execHtml: localExec,
         forgeHtml: localForge,
         version: MCLDZ_CONFIG.runtimeTag,
+        exportPreset,
       });
-      const filename = `ai23n-build-html-exec-${cleanBrand.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pkg`;
+      const filename = getExportFilenames(
+        cleanBrand.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        exportPreset,
+      ).pkgArchive;
       setCompiledPkg({
         pkgFilename: filename,
         bytes: built.bytes,
@@ -347,7 +413,7 @@ export function ExportManagerModal({
         downloadBytes(built.bytes, filename, 'application/octet-stream');
       }
       setLastActionMsg(
-        `Package /prompt compilé localement : ${filename} (${built.bytes.length.toLocaleString('fr-FR')} octets).`,
+        `Package /prompt [${activePresetConfig.environmentTag}] compilé localement : ${filename} (${built.bytes.length.toLocaleString('fr-FR')} octets).`,
       );
     } finally {
       setIsBuildingPkg(false);
@@ -441,7 +507,7 @@ export function ExportManagerModal({
               Export Manager BIN · AI23N Build HTML Exec
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {brandName} · {category} · Signature AI23N\0 v2.3 ·{' '}
+              {brandName} · {category} · Profil {activePresetConfig.label} ({activePresetConfig.environmentTag}) ·{' '}
               <span className="font-mono">Échap</span> fermer ·{' '}
               <span className="font-mono">Ctrl+Entrée</span> appliquer/compiler ·{' '}
               <span className="font-mono">Ctrl+S</span> exporter
@@ -456,6 +522,60 @@ export function ExportManagerModal({
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* Export Configuration Preset Selector */}
+        <div className="px-5 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+              Profil d’export :
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Sélecteur de profil d’export"
+              className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg"
+            >
+              {EXPORT_PRESET_LIST.map((preset) => {
+                const isSelected = preset.id === exportPreset;
+                const Icon =
+                  preset.id === 'production'
+                    ? Rocket
+                    : preset.id === 'staging'
+                      ? Wrench
+                      : HardDrive;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => handleSwitchExportPreset(preset.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      isSelected
+                        ? 'bg-white dark:bg-slate-950 text-[#E95420] shadow-xs font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+            <span className="font-mono text-slate-700 dark:text-slate-200 font-medium">
+              {exportFilenames.runtimeBin}
+            </span>
+            <span aria-hidden="true">·</span>
+            {activePresetConfig.capabilities.map((cap, idx) => (
+              <React.Fragment key={cap}>
+                {idx > 0 && <span aria-hidden="true">·</span>}
+                <span>{cap}</span>
+              </React.Fragment>
+            ))}
+          </div>
         </div>
 
         {/* Action Strip */}
@@ -686,6 +806,17 @@ export function ExportManagerModal({
                         </span>
                       </div>
                       <div className="py-1.5 flex justify-between gap-2">
+                        <span className="text-slate-500">Profil d’export</span>
+                        <span className="text-slate-900 dark:text-slate-100">
+                          {compiledPkg.manifest.environmentTag || activePresetConfig.environmentTag} ·{' '}
+                          {compiledPkg.manifest.offlineSelfContained
+                            ? 'Autonome hors-ligne'
+                            : compiledPkg.manifest.minified
+                              ? 'Minifié'
+                              : 'Debug / QA'}
+                        </span>
+                      </div>
+                      <div className="py-1.5 flex justify-between gap-2">
                         <span className="text-slate-500">Secteur détecté</span>
                         <span className="text-slate-900 dark:text-slate-100">
                           {compiledPkg.manifest.category} ({compiledPkg.confidence}%)
@@ -834,7 +965,10 @@ export function ExportManagerModal({
                 <div className="flex flex-col min-h-[260px] bg-slate-950">
                   <textarea
                     value={editorCode}
-                    onChange={(e) => setEditorCode(e.target.value)}
+                    onChange={(e) => {
+                      setEditorCode(e.target.value);
+                      setEditorDirty(true);
+                    }}
                     onKeyDown={handleEditorTextareaKeyDown}
                     spellCheck={false}
                     aria-label="Éditeur HTML Export Manager"
@@ -858,15 +992,15 @@ export function ExportManagerModal({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    En-tête magique (8 octets)
+                    Profil actif · En-tête magique
                   </div>
                   <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-                    41 49 32 33 4E 00 02 03
+                    {activePresetConfig.environmentTag} · 41 49 32 33 4E 00 02 03
                   </div>
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Taille Runtime .BIN
+                    {exportFilenames.runtimeBin}
                   </div>
                   <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
                     {runtimeBin.length.toLocaleString('fr-FR')} octets
@@ -874,7 +1008,7 @@ export function ExportManagerModal({
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Taille Page Forge .BIN
+                    {exportFilenames.forgeBin}
                   </div>
                   <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
                     {forgeBin.length.toLocaleString('fr-FR')} octets
@@ -884,7 +1018,7 @@ export function ExportManagerModal({
 
               <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2">
                 <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Empreinte SHA-256 (ai23n-runtime.bin)
+                  Empreinte SHA-256 ({exportFilenames.runtimeBin})
                 </div>
                 <div className="font-mono text-xs text-slate-900 dark:text-slate-100 break-all">
                   {sha256Hex}

@@ -1,6 +1,12 @@
 import { injectAutoScrollShowScript } from './autoScrollShow';
 import { renderCibWidgetHtml } from './cib';
 import { CATEGORY_PROFILES, type BusinessCategory } from './config';
+import {
+  applyExportPresetToHtml,
+  EXPORT_PRESETS,
+  normalizeExportPresetId,
+  type ExportPresetId,
+} from './exportPresets';
 import { generateSvgLogo, type LogoShape } from './logo';
 import { sanitize } from './security';
 
@@ -151,11 +157,14 @@ export interface Ai23nBuildOptions {
   activeCategory: BusinessCategory;
   activePriceDzd: number;
   promptText?: string;
+  exportPreset?: ExportPresetId;
   modules?: Ai23nModuleItem[];
   innovationModules?: Ai23nModuleItem[];
 }
 
 export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
+  const presetId = normalizeExportPresetId(options.exportPreset);
+  const presetConfig = EXPORT_PRESETS[presetId];
   const baseModules: Ai23nModuleItem[] = options.modules ?? [
     { id: 'forge', title: 'Forge Principale (forge.py)', isOpen: true },
     { id: 'batch', title: 'Déploiement Batch (mcl_batch_deploy.py)', isOpen: true },
@@ -173,7 +182,12 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
 
   const snapshot = {
     appName: sanitize(options.appName || 'MCL_MILYES — Ubuntu Intelligence', 80),
-    version: sanitize(options.version || 'AI23N-v2.3', 32),
+    version: sanitize(
+      `${options.version || 'AI23N-v2.3'}${options.exportPreset ? presetConfig.versionSuffix : ''}`,
+      40,
+    ),
+    exportPreset: options.exportPreset ? presetId : 'production',
+    environmentTag: presetConfig.environmentTag,
     timestamp: new Date().toISOString(),
     activeProject: {
       brand: sanitize(options.activeBrand || 'MCLDZ Projet', 64),
@@ -187,7 +201,7 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
   // Prevent </script> breakout inside inline script JSON
   const safeJson = JSON.stringify(snapshot).replace(/</g, '\\u003c');
 
-  return `<!DOCTYPE html>
+  const rawExecHtml = `<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
@@ -342,6 +356,7 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
       <div id="appsList" class="apps-list"></div>
       <div class="meta-box">
         <div><strong>Format :</strong> HTML5 Standalone Exec</div>
+        <div><strong>Profil Export :</strong> ${presetConfig.label} (${presetConfig.environmentTag})</div>
         <div><strong>Noyau :</strong> ${snapshot.version}</div>
         <div><strong>Projet actif :</strong> ${snapshot.activeProject.brand} (${snapshot.activeProject.priceDzd.toLocaleString('fr-FR')} DZD)</div>
         <div id="buildTime"></div>
@@ -447,11 +462,19 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
     log('================================================', 'line-sys');
     log('  AI23N BUILD HTML EXEC - RUNTIME INITIALISÉ', 'line-ok');
     log('  Système: ' + SNAPSHOT.appName + ' (' + SNAPSHOT.version + ')', 'line-sys');
+    log('  Configuration: ' + SNAPSHOT.environmentTag + ' (' + SNAPSHOT.exportPreset + ')', 'line-sys');
     log('================================================', 'line-sys');
     log('Tapez "help" pour voir les commandes exécutables.', 'line-sys');
   </script>
 </body>
 </html>`;
+
+  return options.exportPreset
+    ? applyExportPresetToHtml(rawExecHtml, presetId, {
+        brandName: options.activeBrand,
+        category: options.activeCategory,
+      })
+    : rawExecHtml;
 }
 
 export interface Ai23nPkgManifest {
@@ -466,6 +489,10 @@ export interface Ai23nPkgManifest {
   prompt: string;
   execHtmlBytes: number;
   forgeHtmlBytes: number;
+  exportPreset?: ExportPresetId;
+  environmentTag?: 'PROD' | 'STAGING' | 'OFFLINE';
+  offlineSelfContained?: boolean;
+  minified?: boolean;
 }
 
 export interface Ai23nPkgBuildResult {
@@ -482,14 +509,17 @@ export function buildPkgArchive(params: {
   execHtml: string;
   forgeHtml: string;
   version?: string;
+  exportPreset?: ExportPresetId;
 }): Ai23nPkgBuildResult {
+  const presetId = normalizeExportPresetId(params.exportPreset);
+  const presetConfig = EXPORT_PRESETS[presetId];
   const encoder = new TextEncoder();
   const execBytes = encoder.encode(params.execHtml);
   const forgeBytes = encoder.encode(params.forgeHtml);
 
   const manifest: Ai23nPkgManifest = {
     format: 'AI23N-BUILD-HTML-EXEC-PKG',
-    version: params.version || 'AI23N-v2.3',
+    version: `${params.version || 'AI23N-v2.3'}${params.exportPreset ? presetConfig.versionSuffix : ''}`,
     route: '/prompt',
     createdAt: new Date().toISOString(),
     brandName: sanitize(params.brandName || 'MCLDZ Projet', 64),
@@ -499,6 +529,10 @@ export function buildPkgArchive(params: {
     prompt: sanitize(params.prompt || '', 1200),
     execHtmlBytes: execBytes.length,
     forgeHtmlBytes: forgeBytes.length,
+    exportPreset: presetId,
+    environmentTag: presetConfig.environmentTag,
+    offlineSelfContained: presetConfig.offlineSelfContained,
+    minified: presetConfig.minifyHtml,
   };
 
   const envelopeJson = JSON.stringify(
@@ -508,7 +542,7 @@ export function buildPkgArchive(params: {
       forgeHtml: params.forgeHtml,
     },
     null,
-    2,
+    presetConfig.minifyHtml ? undefined : 2,
   );
   const payload = encoder.encode(envelopeJson);
   // Magic header: "AI23N-PKG\0" (10 bytes)

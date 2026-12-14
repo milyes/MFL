@@ -9,6 +9,11 @@ import { runBatchDeploy } from './src/mcldz/batchDeploy.ts';
 import { detectCategory } from './src/mcldz/analyzer.ts';
 import { CATEGORY_PROFILES, MCLDZ_CONFIG, type BusinessCategory } from './src/mcldz/config.ts';
 import {
+  applyExportPresetToHtml,
+  getExportFilenames,
+  normalizeExportPresetId,
+} from './src/mcldz/exportPresets.ts';
+import {
   buildAi23nExecHtml,
   buildBinArchive,
   buildPkgArchive,
@@ -1121,7 +1126,9 @@ Brief : ${brief}`,
     category?: unknown;
     includeCib?: unknown;
     logoShape?: unknown;
+    exportPreset?: unknown;
   }) {
+    const exportPreset = normalizeExportPresetId(input.exportPreset);
     const promptText =
       stripTagsAndScripts(input.prompt, 1200) ||
       'Plateforme SaaS & commerce algérien avec paiement CIB / Edahabia';
@@ -1145,7 +1152,7 @@ Brief : ${brief}`,
         ? input.logoShape
         : 'hex-forge';
 
-    const forgeHtml = generateTemplateHtml({
+    const rawForgeHtml = generateTemplateHtml({
       brandName,
       headline: brandName,
       description: promptText,
@@ -1159,6 +1166,11 @@ Brief : ${brief}`,
         : undefined,
     });
 
+    const forgeHtml = applyExportPresetToHtml(rawForgeHtml, exportPreset, {
+      brandName,
+      category,
+    });
+
     const execHtml = buildAi23nExecHtml({
       appName: 'Ubuntu Intelligence · MCL_MILYES',
       version: MCLDZ_CONFIG.runtimeTag,
@@ -1166,6 +1178,7 @@ Brief : ${brief}`,
       activeCategory: category,
       activePriceDzd: priceDzd,
       promptText,
+      exportPreset,
     });
 
     const pkgResult = buildPkgArchive({
@@ -1177,9 +1190,12 @@ Brief : ${brief}`,
       execHtml,
       forgeHtml,
       version: MCLDZ_CONFIG.runtimeTag,
+      exportPreset,
     });
 
-    const pkgFilename = `ai23n-build-html-exec-${safeSlug(brandName)}.pkg`;
+    const pkgFilename = input.exportPreset
+      ? getExportFilenames(safeSlug(brandName), exportPreset).pkgArchive
+      : `ai23n-build-html-exec-${safeSlug(brandName)}.pkg`;
     return {
       pkgFilename,
       analysis,
@@ -1197,6 +1213,7 @@ Brief : ${brief}`,
       wilaya: req.query.wilaya,
       priceDzd: req.query.priceDzd,
       category: req.query.category,
+      exportPreset: req.query.exportPreset ?? req.query.preset,
     });
 
     if (req.query.download === '1' || req.accepts(['json', 'octet-stream']) === 'octet-stream') {

@@ -3,6 +3,7 @@ import { analyzerSuite } from './suiteAnalyzer';
 import { autoScrollShowSuite } from './suiteAutoScrollShow';
 import { cibSuite } from './suiteCib';
 import { errorHandlerSuite } from './suiteErrorHandler';
+import { exportPresetsSuite } from './suiteExportPresets';
 import { generatorSuite } from './suiteGenerator';
 import { loggerSuite } from './suiteLogger';
 import { logoSuite } from './suiteLogo';
@@ -20,6 +21,7 @@ export const ALL_TEST_SUITES: TestSuiteDefinition[] = [
   securitySuite,
   analyzerSuite,
   generatorSuite,
+  exportPresetsSuite,
   aiInnovationSuite,
   superPromptsSuite,
   loggerSuite,
