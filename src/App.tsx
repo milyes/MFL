@@ -14,6 +14,7 @@ import { StudioEditorView } from './components/StudioEditorView';
 import { SubscriptionRedeemModal } from './components/SubscriptionRedeemModal';
 import { SuperPromptsView } from './components/SuperPromptsView';
 import { TestsRunnerView } from './components/TestsRunnerView';
+import { UserManualView } from './components/UserManualView';
 import type { BusinessCategory, PersistedBuildMeta } from './mcldz/config';
 import { runForgePipeline, type ForgeOutput } from './mcldz/forge';
 import { buildBinArchive } from './mcldz/generator';
@@ -455,6 +456,14 @@ export default function App() {
         <TestsRunnerView
           results={testResults}
           onResultsUpdate={setTestResults}
+        />
+      )}
+
+      {activeSection === 'manual' && (
+        <UserManualView
+          onNavigateToSection={setActiveSection}
+          onOpenSubscriptionModal={() => setSubscriptionModalOpen(true)}
+          onOpenSmsModal={() => openSmsModal('send', null)}
         />
       )}
 

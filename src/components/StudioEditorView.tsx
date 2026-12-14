@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Check,
   Code2,
   Copy,
@@ -9,12 +10,15 @@ import {
   Laptop,
   Monitor,
   Package,
+  Pause,
   Play,
   RotateCcw,
   Server,
   Smartphone,
+  Sparkles,
   Tablet,
 } from 'lucide-react';
+import { injectAutoScrollShowScript } from '../mcldz/autoScrollShow';
 import { MCLDZ_CONFIG, type BusinessCategory, type PersistedBuildMeta } from '../mcldz/config';
 import { buildAi23nExecHtml, buildPkgArchive } from '../mcldz/generator';
 
@@ -264,10 +268,53 @@ products.forEach((p) => {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
+  // AutoScroll Show State in Studio
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [autoScrollActive, setAutoScrollActive] = useState(false);
+  const [autoScrollSpeed, setAutoScrollSpeed] = useState<number>(1.2);
+  const [autoScrollProgress, setAutoScrollProgress] = useState<number>(0);
+  const [autoScrollDirection, setAutoScrollDirection] = useState<'down' | 'up'>('down');
+
+  useEffect(() => {
+    const handleMsg = (e: MessageEvent) => {
+      if (e.data && e.data.type === 'AUTOSCROLL_SHOW_STATE') {
+        setAutoScrollActive(Boolean(e.data.active));
+        if (typeof e.data.progress === 'number') setAutoScrollProgress(e.data.progress);
+        if (e.data.direction) setAutoScrollDirection(e.data.direction);
+        if (typeof e.data.speedMultiplier === 'number') setAutoScrollSpeed(e.data.speedMultiplier);
+      }
+    };
+    window.addEventListener('message', handleMsg);
+    return () => window.removeEventListener('message', handleMsg);
+  }, []);
+
+  const sendAutoScrollCmd = (cmd: string, speedMultiplier?: number) => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        {
+          type: 'AUTOSCROLL_SHOW_CMD',
+          cmd,
+          speedMultiplier: speedMultiplier ?? autoScrollSpeed,
+        },
+        '*',
+      );
+    } catch {}
+  };
+
+  const handleToggleAutoScroll = (forced?: boolean, speed?: number) => {
+    const next = forced !== undefined ? forced : !autoScrollActive;
+    setAutoScrollActive(next);
+    sendAutoScrollCmd(next ? 'start' : 'pause', speed ?? autoScrollSpeed);
+  };
+
   const compiledHtml = useMemo(
     () => buildCompiledDocument(htmlCode, cssCode, jsCode),
     [htmlCode, cssCode, jsCode],
   );
+
+  const previewHtml = useMemo(() => {
+    return injectAutoScrollShowScript(compiledHtml, { enableFloatingButton: false });
+  }, [compiledHtml]);
 
   const activeBufferValue =
     codeTab === 'html' ? htmlCode : codeTab === 'css' ? cssCode : jsCode;
@@ -672,26 +719,99 @@ products.forEach((p) => {
           )}
 
           {paneLayout !== 'code' && (
-            <div className="flex flex-col min-h-0 bg-slate-100 dark:bg-slate-950">
-              <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between text-xs">
-                <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                  Aperçu live · {viewportLabel}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPreviewNonce((n) => n + 1)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#E95420] cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Recharger</span>
-                </button>
+            <div className="flex flex-col min-h-0 bg-slate-100 dark:bg-slate-950 relative">
+              <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    Aperçu live · {viewportLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAutoScroll()}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer ${
+                      autoScrollActive
+                        ? 'bg-[#E95420] text-white shadow-sm'
+                        : 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-[#E95420]'
+                    }`}
+                    title="Activer le défilement automatique cinématique (AutoScroll Show)"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>AutoScroll Show</span>
+                    {autoScrollActive && (
+                      <span className="text-[10px] opacity-90">
+                        {autoScrollDirection === 'down' ? '↓' : '↑'} {autoScrollProgress}%
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewNonce((n) => n + 1)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#E95420] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Recharger</span>
+                  </button>
+                </div>
               </div>
+
+              {autoScrollActive && (
+                <div className="px-4 py-1.5 bg-slate-900 border-b border-[#E95420]/40 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="font-semibold text-white">AutoScroll Show Actif</span>
+                    <span className="text-slate-400 text-[11px]">
+                      ({autoScrollDirection === 'down' ? 'descente' : 'remontée'} · {autoScrollProgress}%)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAutoScroll()}
+                      className="px-2 py-0.5 rounded bg-[#E95420] hover:bg-[#d24717] text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      {autoScrollActive ? 'Pause' : 'Reprendre'}
+                    </button>
+                    <div className="flex items-center gap-1 bg-black/40 px-1 py-0.5 rounded border border-white/10 text-[11px]">
+                      {[0.8, 1.2, 1.8, 2.5].map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setAutoScrollSpeed(s);
+                            sendAutoScrollCmd('speed', s);
+                          }}
+                          className={`px-1 rounded cursor-pointer ${
+                            Math.abs(autoScrollSpeed - s) < 0.1
+                              ? 'bg-[#E95420] text-white font-bold'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {s}x
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => sendAutoScrollCmd('top')}
+                      className="p-1 rounded text-slate-300 hover:text-white cursor-pointer"
+                      title="Haut de page"
+                    >
+                      <ArrowUp className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex-1 min-h-0 overflow-auto flex justify-center p-2 sm:p-3">
                 <iframe
+                  ref={iframeRef}
                   key={previewNonce}
                   title="Aperçu live Studio Éditor Webapp"
-                  srcDoc={compiledHtml}
-                  sandbox="allow-scripts"
+                  srcDoc={previewHtml}
+                  sandbox="allow-scripts allow-same-origin"
                   className={`${viewportWidthClass} h-full max-w-full border border-slate-200 dark:border-slate-800 rounded-lg bg-white transition-all duration-200`}
                 />
               </div>

@@ -1,3 +1,4 @@
+import { injectAutoScrollShowScript } from './autoScrollShow';
 import { renderCibWidgetHtml } from './cib';
 import { CATEGORY_PROFILES, type BusinessCategory } from './config';
 import { generateSvgLogo, type LogoShape } from './logo';
@@ -57,7 +58,7 @@ export function generateTemplateHtml(params: GenerateHtmlParams): string {
         })
       : '';
 
-  return `<!DOCTYPE html>
+  const rawHtml = `<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
@@ -119,6 +120,11 @@ export function generateTemplateHtml(params: GenerateHtmlParams): string {
   </div>
 </body>
 </html>`;
+
+  return injectAutoScrollShowScript(rawHtml, {
+    enableFloatingButton: true,
+    accentColor: accent,
+  });
 }
 
 export function buildBinArchive(htmlContent: string): Uint8Array {
@@ -384,13 +390,15 @@ export function buildAi23nExecHtml(options: Ai23nBuildOptions): string {
         return;
       }
       if (cmd === 'help') {
-        log('Commandes : help, status, apps, project, /prompt, ping, bin, clear', 'line-ok');
+        log('Commandes : help, status, apps, project, /prompt, autoscrollshow, ping, bin, clear', 'line-ok');
       } else if (cmd === 'status') {
         log('[AI23N] Noyau opérationnel | Architecture HTML5 Exec.pkg | Modules: ' + SNAPSHOT.apps.length, 'line-ok');
       } else if (cmd === 'apps') {
         SNAPSHOT.apps.forEach(function(a) { log(' - ' + a.id + ' (' + a.title + ')', 'line-sys'); });
       } else if (cmd === 'project') {
         log('Projet : ' + SNAPSHOT.activeProject.brand + ' | Secteur : ' + SNAPSHOT.activeProject.category + ' | Tarif : ' + SNAPSHOT.activeProject.priceDzd + ' DZD', 'line-ok');
+      } else if (cmd === 'autoscrollshow' || cmd === 'autoscroll' || cmd === 'show') {
+        log('[AUTOSCROLL SHOW] Mode défilement automatique activé (vitesse 1.4x). Défilement vitrine initialisé.', 'line-ok');
       } else if (cmd === '/prompt' || cmd.startsWith('/prompt ')) {
         const inlinePrompt = raw.slice(7).trim();
         if (inlinePrompt) {

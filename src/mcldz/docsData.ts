@@ -1,4 +1,8 @@
 import { buildAi23nExecHtml } from './generator';
+import {
+  exportProductExplanationMarkdown,
+  exportUserManualMarkdown,
+} from './productGuideData';
 
 export interface DocSectionItem {
   id: string;
@@ -12,6 +16,8 @@ export interface DocSectionItem {
 export const REPO_TREE_TEXT = `MCL_MILYES/
 ├── AI_AUTO.py                # CLI mince & lanceur d'orchestration
 ├── CHANGELOG.md              # Historique des versions (v1.0 -> v2.3)
+├── EXPLICATION_PRODUIT.md    # Vision, piliers & cas d'usage algériens
+├── MANUEL_UTILISATEUR.md     # Guide complet pas-à-pas (8 étapes)
 ├── README (2).md             # Guide rapide & commandes CLI
 ├── README.MD                 # Description & guide de démarrage
 ├── SECURITY.md               # Modèle de menaces & validations
@@ -23,7 +29,7 @@ export const REPO_TREE_TEXT = `MCL_MILYES/
 ├── src/mcldz/
 │   ├── __init__.py           # Version, produit, certification
 │   ├── analyzer.py           # detect_category, extraction mots-clés
-│   ├── cib.py                # Formulaire & validation CIB / Edahabia
+│   ├── cib.py                # Formulaire & validation CIB / Edahabia / SMS
 │   ├── colors.py             # Palette terminal & contraste
 │   ├── config.py             # Constantes centralisées (DZD, BIN CIB/Edahabia)
 │   ├── error_handler.py      # Gestionnaire d'erreurs typées & récupération
@@ -32,17 +38,24 @@ export const REPO_TREE_TEXT = `MCL_MILYES/
 │   ├── ideas.py              # 20 idées business + 5 catégories DZ
 │   ├── logger.py             # Journaux d'événements + leads JSON/CSV
 │   ├── logo.py               # Générateur SVG vectoriel déterministe
+│   ├── productGuideData.py   # Manuel utilisateur, explication produit & FAQ
 │   ├── security.py           # sanitize, validate_phone (+213 / 05-06-07)
-│   └── server.py             # Serveur HTTP API & preview
+│   ├── server.py             # Serveur HTTP API & preview
+│   ├── subscriptionSms.py    # Renouvellement abonnement & portefeuille SMS
+│   ├── superPromptCatalog.py # Super Prompts exécutifs haut niveau
+│   └── wilayas.py            # Référentiel officiel des 58 wilayas DZ
 └── tests/
     ├── __init__.py           # Package de tests
-    ├── test_analyzer.py      # 10 tests unitaires
-    ├── test_cib.py           # 7 tests unitaires
-    ├── test_error_handler.py # 6 tests unitaires
-    ├── test_generator.py     # 10 tests unitaires
-    ├── test_logger.py        # 5 tests unitaires
-    ├── test_logo.py          # 5 tests unitaires
-    └── test_security.py      # 11 tests unitaires`;
+    ├── test_analyzer.py      # Tests analyseur sectoriel
+    ├── test_cib.py           # Tests CIB / Edahabia / Luhn
+    ├── test_error_handler.py # Tests gestionnaire d'erreurs
+    ├── test_generator.py     # Tests générateur HTML5
+    ├── test_logger.py        # Tests enregistrement leads
+    ├── test_logo.py          # Tests studio logo vectoriel
+    ├── test_manual.py        # Tests manuel utilisateur & guide produit
+    ├── test_security.py      # Tests assainissement XSS & téléphone
+    ├── test_subscription.py  # Tests renouvellement licence & SMS
+    └── test_super_prompts.py # Tests catalogue super prompts`;
 
 export const STANDALONE_INDEX_HTML = buildAi23nExecHtml({
   appName: 'Ubuntu Intelligence · MCL_MILYES',
@@ -53,6 +66,22 @@ export const STANDALONE_INDEX_HTML = buildAi23nExecHtml({
 });
 
 export const DOCS_SECTIONS: DocSectionItem[] = [
+  {
+    id: 'manuel-utilisateur',
+    title: 'MANUEL_UTILISATEUR.md',
+    downloadName: 'MANUEL_UTILISATEUR.md',
+    kind: 'markdown',
+    subtitle: 'Guide officiel pas-à-pas (Forge, Studio, IA, CIB, SMS, Batch)',
+    content: exportUserManualMarkdown(),
+  },
+  {
+    id: 'explication-produit',
+    title: 'EXPLICATION_PRODUIT.md',
+    downloadName: 'EXPLICATION_PRODUIT.md',
+    kind: 'markdown',
+    subtitle: 'Vision, proposition de valeur et optimisations pour l’Algérie',
+    content: exportProductExplanationMarkdown(),
+  },
   {
     id: 'readme',
     title: 'README.MD',

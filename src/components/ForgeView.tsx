@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Check,
   Code2,
   Copy,
@@ -7,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   Package,
+  Pause,
   Play,
   RotateCcw,
   Server,
@@ -14,6 +16,7 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
+import { injectAutoScrollShowScript } from '../mcldz/autoScrollShow';
 import {
   CATEGORY_PROFILES,
   MCLDZ_CONFIG,
@@ -89,8 +92,49 @@ export function ForgeView({
   const [copied, setCopied] = useState(false);
   const [cliInput, setCliInput] = useState('');
   const [cliHistory, setCliHistory] = useState<string[]>([
-    'AI_AUTO.py — Noyau MCL_MILYES Mode Réel prêt. Tapez "help", "ideas", "status" ou "forge <texte>".',
+    'AI_AUTO.py — Noyau MCL_MILYES Mode Réel prêt. Tapez "help", "ideas", "status", "autoscrollshow" ou "forge <texte>".',
   ]);
+
+  // AutoScroll Show State & Controls
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const consoleBottomRef = useRef<HTMLDivElement>(null);
+  const [autoScrollActive, setAutoScrollActive] = useState(false);
+  const [autoScrollSpeed, setAutoScrollSpeed] = useState<number>(1.2);
+  const [autoScrollProgress, setAutoScrollProgress] = useState<number>(0);
+  const [autoScrollDirection, setAutoScrollDirection] = useState<'down' | 'up'>('down');
+  const [consoleAutoScroll, setConsoleAutoScroll] = useState(true);
+
+  useEffect(() => {
+    const handleMsg = (e: MessageEvent) => {
+      if (e.data && e.data.type === 'AUTOSCROLL_SHOW_STATE') {
+        setAutoScrollActive(Boolean(e.data.active));
+        if (typeof e.data.progress === 'number') setAutoScrollProgress(e.data.progress);
+        if (e.data.direction) setAutoScrollDirection(e.data.direction);
+        if (typeof e.data.speedMultiplier === 'number') setAutoScrollSpeed(e.data.speedMultiplier);
+      }
+    };
+    window.addEventListener('message', handleMsg);
+    return () => window.removeEventListener('message', handleMsg);
+  }, []);
+
+  const sendAutoScrollCmd = (cmd: string, speedMultiplier?: number) => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        {
+          type: 'AUTOSCROLL_SHOW_CMD',
+          cmd,
+          speedMultiplier: speedMultiplier ?? autoScrollSpeed,
+        },
+        '*',
+      );
+    } catch {}
+  };
+
+  const handleToggleAutoScroll = (forced?: boolean, speed?: number) => {
+    const next = forced !== undefined ? forced : !autoScrollActive;
+    setAutoScrollActive(next);
+    sendAutoScrollCmd(next ? 'start' : 'pause', speed ?? autoScrollSpeed);
+  };
 
   const localForge = useMemo(() => {
     return runForgePipeline({
@@ -105,12 +149,24 @@ export function ForgeView({
   }, [brandName, prompt, categoryOverride, priceDzd, wilaya, includeCib, logoShape]);
 
   const activeHtml = htmlOverride ?? localForge.html;
+  const previewHtml = useMemo(() => {
+    return injectAutoScrollShowScript(activeHtml, {
+      enableFloatingButton: false,
+    });
+  }, [activeHtml]);
+
   const [sourceDraft, setSourceDraft] = useState<string>(activeHtml);
   const [sourceAppliedMsg, setSourceAppliedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setSourceDraft(activeHtml);
   }, [activeHtml]);
+
+  useEffect(() => {
+    if (consoleAutoScroll && activeTab === 'console') {
+      consoleBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [cliHistory, consoleAutoScroll, activeTab]);
 
   const isSourceDirty = sourceDraft !== activeHtml;
 
@@ -292,7 +348,39 @@ export function ForgeView({
       setCliHistory((prev) => [
         ...prev,
         `mcldz:~$ ${raw}`,
-        'Commandes : help, status, ideas, forge <description>, bin, clear',
+        'Commandes : help, status, ideas, forge <description>, autoscrollshow, bin, clear',
+      ]);
+      return;
+    }
+    if (
+      lower === 'autoscrollshow' ||
+      lower === 'autoscroll' ||
+      lower === 'show' ||
+      lower.startsWith('autoscroll')
+    ) {
+      setActiveTab('preview');
+      if (lower.includes('stop') || lower.includes('pause')) {
+        handleToggleAutoScroll(false);
+        setCliHistory((prev) => [
+          ...prev,
+          `mcldz:~$ ${raw}`,
+          '[AUTOSCROLL SHOW] Défilement automatique mis en pause.',
+        ]);
+        return;
+      }
+      let targetSpeed = autoScrollSpeed;
+      if (lower.includes('0.8x') || lower.includes('0.5x')) targetSpeed = 0.8;
+      else if (lower.includes('1.5x') || lower.includes('1.2x')) targetSpeed = 1.2;
+      else if (lower.includes('2x') || lower.includes('2.0x')) targetSpeed = 1.8;
+      else if (lower.includes('3x') || lower.includes('2.5x')) targetSpeed = 2.5;
+
+      setAutoScrollSpeed(targetSpeed);
+      handleToggleAutoScroll(true, targetSpeed);
+      setCliHistory((prev) => [
+        ...prev,
+        `mcldz:~$ ${raw}`,
+        `[AUTOSCROLL SHOW] Mode défilement automatique cinématique ACTIVÉ (${targetSpeed}x).`,
+        `[INFO] L'aperçu live défile automatiquement (avec pause de lecture en bas et en haut). Contrôles HUD disponibles sur l'aperçu.`,
       ]);
       return;
     }
@@ -728,6 +816,28 @@ export function ForgeView({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => {
+                  setActiveTab('preview');
+                  handleToggleAutoScroll();
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  autoScrollActive
+                    ? 'border-[#E95420] bg-[#E95420] text-white shadow-md shadow-[#E95420]/30'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-[#E95420] hover:text-[#E95420]'
+                }`}
+                title="Activer/Désactiver le défilement automatique cinématique (AutoScroll Show)"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>AutoScroll Show</span>
+                {autoScrollActive && (
+                  <span className="ml-1 px-1.5 py-0.5 rounded-full bg-black/40 text-[10px] font-mono">
+                    {autoScrollDirection === 'down' ? '↓' : '↑'} {autoScrollProgress}%
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleCopyHtml}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -770,12 +880,79 @@ export function ForgeView({
           </div>
 
           {activeTab === 'preview' && (
-            <div className="bg-slate-950 h-[620px]">
+            <div className="relative bg-slate-950 h-[620px] flex flex-col overflow-hidden">
+              {/* AutoScroll Show HUD overlay */}
+              <div
+                className={`px-4 py-2 border-b flex flex-wrap items-center justify-between gap-3 text-xs transition-colors shrink-0 ${
+                  autoScrollActive
+                    ? 'bg-slate-900 border-[#E95420]/50 text-white'
+                    : 'bg-slate-900/90 border-slate-800 text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-block w-2.5 h-2.5 rounded-full ${
+                      autoScrollActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+                    }`}
+                  />
+                  <span className="font-semibold text-white">AutoScroll Show :</span>
+                  <span className={autoScrollActive ? 'text-[#FF9C78] font-semibold' : 'text-slate-400'}>
+                    {autoScrollActive
+                      ? `Défilement en cours (${autoScrollDirection === 'down' ? 'descente' : 'remontée'} · ${autoScrollProgress}%)`
+                      : 'En pause (cliquez pour lancer)'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAutoScroll()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#E95420] hover:bg-[#d24717] text-white font-semibold text-xs cursor-pointer"
+                  >
+                    {autoScrollActive ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                    <span>{autoScrollActive ? 'Pause' : 'Lancer Show'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-1 bg-black/50 px-2 py-0.5 rounded border border-white/10">
+                    <span className="text-[11px] text-slate-400">Vitesse :</span>
+                    {[0.8, 1.2, 1.8, 2.5].map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => {
+                          setAutoScrollSpeed(s);
+                          sendAutoScrollCmd('speed', s);
+                          if (!autoScrollActive) handleToggleAutoScroll(true, s);
+                        }}
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
+                          Math.abs(autoScrollSpeed - s) < 0.1
+                            ? 'bg-[#E95420] text-white font-bold'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {s}x
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => sendAutoScrollCmd('top')}
+                    title="Revenir en haut de page"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 text-[11px] cursor-pointer"
+                  >
+                    <ArrowUp className="h-3 w-3" />
+                    <span>Haut</span>
+                  </button>
+                </div>
+              </div>
+
               <iframe
+                ref={iframeRef}
                 title="Aperçu généré MCL_MILYES"
-                srcDoc={activeHtml}
-                sandbox="allow-scripts"
-                className="w-full h-full border-0"
+                srcDoc={previewHtml}
+                sandbox="allow-scripts allow-same-origin"
+                className="w-full flex-1 border-0"
               />
             </div>
           )}
@@ -842,6 +1019,18 @@ export function ForgeView({
 
           {activeTab === 'console' && (
             <div className="h-[620px] flex flex-col bg-slate-950 text-slate-100">
+              <div className="px-4 py-2 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between text-xs">
+                <span className="text-slate-400 font-mono">Terminal CLI embarqué</span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consoleAutoScroll}
+                    onChange={(e) => setConsoleAutoScroll(e.target.checked)}
+                    className="rounded border-slate-700 accent-[#E95420]"
+                  />
+                  <span>Auto-scroll console</span>
+                </label>
+              </div>
               <div className="flex-1 overflow-auto p-4 font-mono text-xs leading-6 space-y-1.5">
                 {cliHistory.map((line, i) => (
                   <div
@@ -851,12 +1040,15 @@ export function ForgeView({
                         ? 'text-[#FF9C78] font-semibold'
                         : line.startsWith('[ERREUR]')
                           ? 'text-red-400'
-                          : 'text-slate-300 whitespace-pre-wrap'
+                          : line.startsWith('[AUTOSCROLL')
+                            ? 'text-emerald-400 font-semibold'
+                            : 'text-slate-300 whitespace-pre-wrap'
                     }
                   >
                     {line}
                   </div>
                 ))}
+                <div ref={consoleBottomRef} />
               </div>
               <form
                 onSubmit={handleCliSubmit}
@@ -869,7 +1061,7 @@ export function ForgeView({
                   type="text"
                   value={cliInput}
                   onChange={(e) => setCliInput(e.target.value)}
-                  placeholder="Tapez help, status, ideas, forge ..., bin, clear"
+                  placeholder="Tapez help, status, ideas, autoscrollshow, forge ..., bin, clear"
                   className="flex-1 bg-transparent text-xs font-mono text-white focus:outline-none"
                 />
                 <button

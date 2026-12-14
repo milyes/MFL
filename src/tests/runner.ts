@@ -1,10 +1,12 @@
 import { aiInnovationSuite } from './suiteAiInnovation';
 import { analyzerSuite } from './suiteAnalyzer';
+import { autoScrollShowSuite } from './suiteAutoScrollShow';
 import { cibSuite } from './suiteCib';
 import { errorHandlerSuite } from './suiteErrorHandler';
 import { generatorSuite } from './suiteGenerator';
 import { loggerSuite } from './suiteLogger';
 import { logoSuite } from './suiteLogo';
+import { manualSuite } from './suiteManual';
 import { securitySuite } from './suiteSecurity';
 import { subscriptionSmsSuite } from './suiteSubscriptionSms';
 import { superPromptsSuite } from './suiteSuperPrompts';
@@ -24,6 +26,8 @@ export const ALL_TEST_SUITES: TestSuiteDefinition[] = [
   logoSuite,
   cibSuite,
   subscriptionSmsSuite,
+  manualSuite,
+  autoScrollShowSuite,
   errorHandlerSuite,
 ];
 

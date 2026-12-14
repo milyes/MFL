@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookOpen,
   Code2,
   CreditCard,
   Database,
@@ -32,6 +33,7 @@ export type NavSection =
   | 'logo'
   | 'logger'
   | 'tests'
+  | 'manual'
   | 'docs';
 
 interface LayoutShellProps {
@@ -64,6 +66,7 @@ const NAV_ITEMS: Array<{
   { id: 'logo', label: 'Studio Logo SVG', icon: PenTool },
   { id: 'logger', label: 'Leads & Journaux', icon: Database },
   { id: 'tests', label: 'Suite de Tests', icon: FlaskConical },
+  { id: 'manual', label: 'Manuel & Guide Produit', icon: BookOpen },
   { id: 'docs', label: 'Architecture & Docs', icon: FileCode2 },
 ];
 
@@ -78,6 +81,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   logo: 'Studio Logo Vectoriel SVG',
   logger: 'Leads & Journaux JSON',
   tests: 'Suite de Tests Automatisés',
+  manual: 'Manuel d’Utilisateur & Explication du Produit',
   docs: 'Architecture & Documentation',
 };
 
